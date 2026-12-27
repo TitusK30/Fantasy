@@ -1,0 +1,15 @@
+name: Check
+on: pull_request
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Two seasons are enough to exercise the feed and the tests that use real stats.
+      - run: node scripts/build-data.mjs public/data $(($(date -u +%Y) - 1))
+      - run: npm test
+      - run: npm run build

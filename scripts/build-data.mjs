@@ -1,0 +1,338 @@
+/**
+ * Builds the JSON the app reads, from public sources:
+ *   nflverse        weekly stats, snaps, play-by-play, rosters, injuries, schedule
+ *   DynastyProcess  1QB and superflex dynasty values, pick values, player id map
+ *   Dynasty Dealer  trade-based values (optional: the build carries on without it)
+ *   Sleeper         player names for ids nobody else maps (optional, once a day)
+ *
+ * Usage: node scripts/build-data.mjs [outDir] [firstSeason]
+ * Finished seasons are kept if their files already exist in outDir.
+ */
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readCsv } from './csv.mjs';
+
+const OUT = process.argv[2] ?? 'public/data';
+const FIRST = Number(process.argv[3] ?? 2016);
+const NFLVERSE = 'https://github.com/nflverse/nflverse-data/releases/download';
+const DP = 'https://raw.githubusercontent.com/dynastyprocess/data/master/files';
+const DP_LOCAL = process.env.DP_DIR; // local checkout, for development
+const SCHEMA = 3; // bump when the shape of season files changes
+
+mkdirSync(OUT, { recursive: true });
+const tmp = await mkdtemp(join(tmpdir(), 'fantasy-'));
+const warnings = [];
+
+async function get(url, attempts = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(180000) });
+      if (r.ok) return r;
+      if (r.status === 404) throw Object.assign(new Error(`404 ${url}`), { missing: true });
+      throw new Error(`${r.status} ${url}`);
+    } catch (e) {
+      if (e.missing || i === attempts) throw e;
+      await new Promise((r) => setTimeout(r, 2000 * 2 ** i));
+    }
+  }
+}
+async function download(url) {
+  const path = join(tmp, url.split('/').slice(-2).join('_'));
+  if (existsSync(path)) return path;
+  writeFileSync(path, Buffer.from(await (await get(url)).arrayBuffer()));
+  return path;
+}
+const dpFile = (name) => (DP_LOCAL ? join(DP_LOCAL, name) : download(`${DP}/${name}`));
+const write = (name, data) => {
+  const s = JSON.stringify(data);
+  writeFileSync(join(OUT, name), s);
+  console.log(`${name}  ${(s.length / 1e6).toFixed(2)} MB`);
+};
+const num = (s) => (s === '' ? 0 : Number(s) || 0);
+const round = (n, d = 2) => { const k = 10 ** d; return Math.round(n * k) / k; };
+
+// Team codes: one spelling everywhere, the current Sleeper one.
+const TEAM = { LA: 'LAR', STL: 'LAR', SD: 'LAC', OAK: 'LV', LVR: 'LV', JAC: 'JAX', GBP: 'GB', KCC: 'KC', NEP: 'NE', NOS: 'NO', SFO: 'SF', TBB: 'TB', FA: '', 'FA*': '' };
+const team = (t) => TEAM[t] ?? t;
+
+const POS = { FB: 'RB', HB: 'RB', CB: 'DB', SAF: 'DB', FS: 'DB', SS: 'DB', S: 'DB', DB: 'DB', DE: 'DL', DT: 'DL', NT: 'DL', DL: 'DL', OLB: 'LB', ILB: 'LB', MLB: 'LB', LB: 'LB', PK: 'K', DEF: 'DEF' };
+const FANTASY = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB']);
+const pos = (p) => POS[p] ?? p;
+
+/* ---------- reference tables ---------- */
+const people = new Map(); // gsis -> person
+const pfrToGsis = new Map();
+await readCsv(await download(`${NFLVERSE}/players/players.csv`), (g) => {
+  const id = g('gsis_id');
+  if (!id) return;
+  people.set(id, { n: g('display_name'), p: pos(g('position')), b: g('birth_date'), y: num(g('rookie_season')) });
+  if (g('pfr_id')) pfrToGsis.set(g('pfr_id'), id);
+});
+
+const games = [];
+await readCsv(await download(`${NFLVERSE}/schedules/games.csv`), (g) => {
+  const season = num(g('season'));
+  if (season < FIRST) return;
+  const score = (c) => (g(c) === '' ? null : num(g(c)));
+  games.push({
+    season, week: num(g('week')), type: g('game_type'), date: g('gameday'), time: g('gametime'),
+    home: team(g('home_team')), away: team(g('away_team')), hs: score('home_score'), as: score('away_score'),
+    spread: g('spread_line') === '' ? null : num(g('spread_line')), total: g('total_line') === '' ? null : num(g('total_line')),
+    roof: g('roof'), surface: g('surface').trim(), temp: g('temp') === '' ? null : num(g('temp')), wind: g('wind') === '' ? null : num(g('wind')),
+  });
+});
+const current = Math.max(...games.filter((g) => g.hs !== null).map((g) => g.season));
+const upcoming = games.filter((g) => g.season === current && g.hs === null).map((g) => g.week);
+
+/* ---------- season files ---------- */
+// Summable weekly columns copied straight from nflverse.
+const COPY = ['completions', 'attempts', 'passing_yards', 'passing_tds', 'passing_interceptions', 'sacks_suffered', 'sack_yards_lost', 'passing_air_yards', 'passing_first_downs', 'passing_epa', 'passing_2pt_conversions', 'passing_20', 'passing_40', 'carries', 'rushing_yards', 'rushing_tds', 'rushing_first_downs', 'rushing_epa', 'rushing_2pt_conversions', 'rushing_10', 'rushing_20', 'rushing_40', 'receptions', 'targets', 'receiving_yards', 'receiving_tds', 'receiving_air_yards', 'receiving_yards_after_catch', 'receiving_first_downs', 'receiving_epa', 'receiving_2pt_conversions', 'receiving_20', 'receiving_40', 'special_teams_tds', 'fumbles_total', 'fumbles_lost_total', 'fumble_recovery_own', 'fumble_recovery_opp', 'fumble_recovery_yards_opp', 'fumble_recovery_tds', 'def_tackles_solo', 'def_tackles_with_assist', 'def_tackle_assists', 'def_tackles_for_loss', 'def_fumbles_forced', 'def_sacks', 'def_sack_yards', 'def_qb_hits', 'def_interceptions', 'def_interception_yards', 'def_pass_defended', 'def_tds', 'def_safeties', 'punt_returns', 'punt_return_yards', 'kickoff_returns', 'kickoff_return_yards', 'fg_made', 'fg_att', 'fg_made_0_19', 'fg_made_20_29', 'fg_made_30_39', 'fg_made_40_49', 'fg_made_50_59', 'fg_made_60_', 'fg_missed_0_19', 'fg_missed_20_29', 'fg_missed_30_39', 'fg_missed_40_49', 'fg_missed_50_59', 'fg_missed_60_', 'fg_made_distance', 'pat_made', 'pat_att'];
+// Counted from play-by-play or joined from other tables.
+const EXTRA = ['blocked_kicks', 'offense_snaps', 'team_snaps', 'defense_snaps', 'team_def_snaps', 'team_targets', 'team_carries', 'team_air_yards', 'rec_0_4', 'rec_5_9', 'rec_10_19', 'rec_20_29', 'rec_30_39', 'rec_40p', 'pass_td_40p', 'pass_td_50p', 'rush_td_40p', 'rush_td_50p', 'rec_td_40p', 'rec_td_50p', 'pick_six', 'rz_targets', 'rz_carries', 'rz_attempts', 'gl_carries', 'ez_targets', 'deep_targets', 'points_allowed', 'yards_allowed'];
+
+async function buildSeason(season) {
+  const ids = [];
+  const idIndex = new Map();
+  const pid = (id, make) => {
+    if (!idIndex.has(id)) { idIndex.set(id, ids.length); ids.push(make()); }
+    return idIndex.get(id);
+  };
+  const rows = [];
+  const byKey = new Map();
+  const teamWeek = new Map();
+  const url = (group, file) => download(`${NFLVERSE}/${group}/${file}`);
+
+  await readCsv(await url('stats_player', `stats_player_week_${season}.csv`), (g) => {
+    const id = g('player_id');
+    const p = pos(g('position'));
+    if (!id || !FANTASY.has(p)) return;
+    const person = people.get(id);
+    const row = {
+      player: pid(id, () => ({ id, n: g('player_display_name') || g('player_name'), p, b: person?.b || undefined, y: person?.y || undefined })),
+      week: num(g('week')), team: team(g('team')), opp: team(g('opponent_team')), post: g('season_type') === 'POST' ? 1 : 0, s: {},
+    };
+    for (const c of COPY) { const v = num(g(c)); if (v) row.s[c] = round(v); }
+    const blocks = num(g('def_punt_blocks')) + num(g('def_pat_blocks')) + num(g('def_fg_blocks'));
+    if (blocks) row.s.blocked_kicks = blocks;
+    rows.push(row);
+    byKey.set(`${id}|${row.week}`, row);
+  });
+
+  // Team defenses, scored as one player per team.
+  const teams = new Map();
+  await readCsv(await url('stats_team', `stats_team_week_${season}.csv`), (g) => {
+    const s = {};
+    for (const c of COPY) { const v = num(g(c)); if (v) s[c] = round(v); }
+    s.blocked_kicks = num(g('def_punt_blocks')) + num(g('def_pat_blocks')) + num(g('def_fg_blocks'));
+    teams.set(`${team(g('team'))}|${num(g('week'))}`, { s, opp: team(g('opponent_team')), post: g('season_type') === 'POST' ? 1 : 0 });
+  });
+  const allowed = new Map();
+  for (const g of games) if (g.season === season && g.hs !== null) {
+    allowed.set(`${g.home}|${g.week}`, g.as);
+    allowed.set(`${g.away}|${g.week}`, g.hs);
+  }
+  for (const [key, t] of teams) {
+    const [abbr, w] = key.split('|');
+    const opp = teams.get(`${t.opp}|${w}`);
+    const s = {};
+    for (const c of ['def_sacks', 'def_sack_yards', 'def_interceptions', 'def_interception_yards', 'fumble_recovery_opp', 'fumble_recovery_yards_opp', 'def_fumbles_forced', 'def_safeties', 'def_tds', 'special_teams_tds', 'def_pass_defended', 'def_tackles_for_loss', 'def_qb_hits', 'def_tackles_solo', 'def_tackle_assists', 'def_tackles_with_assist', 'blocked_kicks', 'fumble_recovery_tds', 'punt_return_yards', 'kickoff_return_yards']) if (t.s[c]) s[c] = t.s[c];
+    s.points_allowed = allowed.get(key) ?? 0;
+    // Sack yards are negative in nflverse, so they reduce net yards.
+    s.yards_allowed = opp ? (opp.s.passing_yards ?? 0) + (opp.s.rushing_yards ?? 0) - Math.abs(opp.s.sack_yards_lost ?? 0) : 0;
+    rows.push({ player: pid(abbr, () => ({ id: abbr, n: `${abbr} Defense`, p: 'DEF' })), week: +w, team: abbr, opp: t.opp, post: t.post, s });
+    teamWeek.set(key, { targets: t.s.targets ?? 0, carries: t.s.carries ?? 0, air: t.s.receiving_air_yards ?? 0 });
+  }
+
+  try {
+    await readCsv(await url('snap_counts', `snap_counts_${season}.csv`), (g) => {
+      const row = byKey.get(`${pfrToGsis.get(g('pfr_player_id'))}|${num(g('week'))}`);
+      if (!row) return;
+      const off = num(g('offense_snaps')); const op = num(g('offense_pct'));
+      const def = num(g('defense_snaps')); const dp = num(g('defense_pct'));
+      if (off && op) { row.s.offense_snaps = off; row.s.team_snaps = Math.round(off / op); }
+      if (def && dp) { row.s.defense_snaps = def; row.s.team_def_snaps = Math.round(def / dp); }
+    });
+  } catch (e) { warnings.push(`snaps ${season}: ${e.message}`); }
+
+  // Play-by-play: situational splits, plus stats nflverse does not total.
+  const plays = { week: [], team: [], opp: [], qtr: [], down: [], dist: [], yl: [], diff: [], secs: [], flags: [], type: [], passer: [], rusher: [], target: [], air: [], yac: [], yards: [], epa: [], loc: [], gap: [] };
+  const pIds = []; const pIndex = new Map();
+  const ref = (id) => {
+    if (!id) return -1;
+    if (!pIndex.has(id)) { pIndex.set(id, pIds.length); pIds.push(id); }
+    return pIndex.get(id);
+  };
+  const LOC = { left: 1, middle: 2, right: 3 };
+  const GAP = { end: 1, guard: 2, tackle: 3 };
+  await readCsv(await url('pbp', `play_by_play_${season}.csv.gz`), (g) => {
+    // Official totals count spikes as attempts and kneel-downs as carries.
+    const type = { pass: 'pass', qb_spike: 'pass', run: 'run', qb_kneel: 'run' }[g('play_type')];
+    if (!type || num(g('two_point_attempt')) || g('play_deleted') === '1') return;
+    const week = num(g('week'));
+    const passer = g('passer_player_id'); const rusher = g('rusher_player_id'); const target = g('receiver_player_id');
+    const complete = num(g('complete_pass')); const td = num(g('touchdown'));
+    const passTd = num(g('pass_touchdown')); const rushTd = num(g('rush_touchdown'));
+    const intr = num(g('interception')); const sack = num(g('sack'));
+    const yl = num(g('yardline_100')); const air = num(g('air_yards'));
+    const recYds = num(g('receiving_yards')); const rushYds = num(g('rushing_yards'));
+    const add = (id, c) => { const r = byKey.get(`${id}|${week}`); if (r) r.s[c] = (r.s[c] ?? 0) + 1; };
+    if (type === 'pass' && !sack) {
+      if (yl <= 20 && passer) add(passer, 'rz_attempts');
+      if (intr && td && !passTd) add(passer, 'pick_six');
+      if (target) {
+        if (yl <= 20) add(target, 'rz_targets');
+        if (air >= yl) add(target, 'ez_targets');
+        if (air >= 20) add(target, 'deep_targets');
+        if (complete) {
+          add(target, recYds >= 40 ? 'rec_40p' : recYds >= 30 ? 'rec_30_39' : recYds >= 20 ? 'rec_20_29' : recYds >= 10 ? 'rec_10_19' : recYds >= 5 ? 'rec_5_9' : 'rec_0_4');
+          if (passTd && recYds >= 40) { add(target, 'rec_td_40p'); add(passer, 'pass_td_40p'); }
+          if (passTd && recYds >= 50) { add(target, 'rec_td_50p'); add(passer, 'pass_td_50p'); }
+        }
+      }
+    } else if (rusher) {
+      if (yl <= 20) add(rusher, 'rz_carries');
+      if (yl <= 5) add(rusher, 'gl_carries');
+      if (rushTd && rushYds >= 40) add(rusher, 'rush_td_40p');
+      if (rushTd && rushYds >= 50) add(rusher, 'rush_td_50p');
+    }
+    if (!passer && !rusher && !target) return;
+    plays.week.push(week);
+    plays.team.push(team(g('posteam'))); plays.opp.push(team(g('defteam')));
+    plays.qtr.push(num(g('qtr'))); plays.down.push(num(g('down'))); plays.dist.push(num(g('ydstogo'))); plays.yl.push(yl);
+    plays.diff.push(num(g('score_differential'))); plays.secs.push(num(g('half_seconds_remaining')));
+    plays.type.push(sack ? 2 : type === 'pass' ? 0 : 1);
+    plays.flags.push(num(g('shotgun')) | (num(g('no_huddle')) << 1) | (complete << 2) | (passTd << 3) | (rushTd << 4) | (intr << 5) | (num(g('first_down')) << 6) | (num(g('qb_hit')) << 7) | (num(g('success')) << 8) | (num(g('fumble_lost')) << 9) | (num(g('qb_scramble')) << 10));
+    plays.passer.push(ref(passer)); plays.rusher.push(ref(rusher)); plays.target.push(ref(target));
+    plays.air.push(air); plays.yac.push(num(g('yards_after_catch')));
+    plays.yards.push(type === 'pass' && !sack ? num(g('passing_yards')) : sack ? num(g('yards_gained')) : rushYds);
+    plays.epa.push(round(num(g('epa'))));
+    plays.loc.push(LOC[g('pass_location')] ?? LOC[g('run_location')] ?? 0); plays.gap.push(GAP[g('run_gap')] ?? 0);
+  });
+
+  const cols = { player: [], week: [], team: [], opp: [], post: [] };
+  const stats = [...COPY, ...EXTRA];
+  for (const c of stats) cols[c] = [];
+  for (const r of rows) {
+    const tw = teamWeek.get(`${r.team}|${r.week}`);
+    if (tw && ids[r.player].p !== 'DEF' && (r.s.targets || r.s.carries || r.s.offense_snaps)) {
+      r.s.team_targets = tw.targets; r.s.team_carries = tw.carries; r.s.team_air_yards = tw.air;
+    }
+    for (const c of ['player', 'week', 'team', 'opp', 'post']) cols[c].push(r[c]);
+    for (const c of stats) cols[c].push(r.s[c] ?? 0);
+  }
+  for (const c of stats) if (!cols[c].some(Boolean)) delete cols[c];
+  if (!rows.length) throw new Error(`No rows for ${season}`);
+
+  const seasonGames = games.filter((g) => g.season === season).map(({ season: _, ...g }) => g);
+  write(`stats-${season}.json`, { schema: SCHEMA, season, players: ids, cols, games: seasonGames });
+  const nameOf = (id) => { const p = people.get(id); return { id, n: p?.n ?? id, p: p?.p ?? '', b: p?.b || undefined, y: p?.y || undefined }; };
+  write(`plays-${season}.json`, { schema: SCHEMA, season, players: pIds.map(nameOf), cols: plays });
+  return Math.max(...rows.map((r) => r.week));
+}
+
+const seasons = [];
+let lastWeek = 0;
+for (let s = current; s >= FIRST; s--) {
+  const path = join(OUT, `stats-${s}.json`);
+  // Last season is rebuilt too until it is well over, since stats get corrected.
+  if (s < current && existsSync(path) && existsSync(join(OUT, `plays-${s}.json`)) && readFileSync(path, 'utf8').slice(0, 40).includes(`"schema":${SCHEMA},`)) { seasons.push(s); continue; }
+  try {
+    const w = await buildSeason(s);
+    if (s === current) lastWeek = w;
+    seasons.push(s);
+  } catch (e) {
+    if (s === current) throw e;
+    warnings.push(`season ${s}: ${e.message}`);
+  }
+}
+
+/* ---------- players, keyed by Sleeper id ---------- */
+const players = {};
+const fpToSleeper = new Map();
+await readCsv(await dpFile('db_playerids.csv'), (g) => {
+  const id = g('sleeper_id');
+  if (!id) return;
+  if (g('fantasypros_id')) fpToSleeper.set(g('fantasypros_id'), id);
+  const p = pos(g('position'));
+  if (!FANTASY.has(p)) return;
+  players[id] = { n: g('name'), p, t: team(g('team')), b: g('birthdate') || undefined, y: num(g('draft_year')) || undefined, g: g('gsis_id') || undefined };
+});
+const gsisToSleeper = new Map();
+await readCsv(await download(`${NFLVERSE}/rosters/roster_${current}.csv`), (g) => {
+  const gs = g('gsis_id');
+  const p = pos(g('position'));
+  let id = g('sleeper_id');
+  if (!FANTASY.has(p)) return;
+  if (!id && gs) id = Object.keys(players).find((k) => players[k].g === gs) ?? '';
+  if (!id) return;
+  players[id] = { ...players[id], n: g('full_name'), p: players[id]?.p ?? p, t: team(g('team')), b: g('birth_date') || players[id]?.b, y: num(g('rookie_year')) || players[id]?.y, g: gs || players[id]?.g, st: g('status') || undefined };
+});
+for (const [id, p] of Object.entries(players)) if (p.g) gsisToSleeper.set(p.g, id);
+for (const t of new Set(games.filter((g) => g.season === current).flatMap((g) => [g.home, g.away]))) players[t] = { n: `${t} Defense`, p: 'DEF', t, g: t };
+
+try {
+  await readCsv(await download(`${NFLVERSE}/injuries/injuries_${current}.csv`), (g) => {
+    const id = gsisToSleeper.get(g('gsis_id'));
+    if (!id || num(g('week')) < Math.min(...(upcoming.length ? upcoming : [99]))) return;
+    if (g('report_status')) players[id].inj = [g('report_status'), g('report_primary_injury')].filter(Boolean).join(', ');
+  });
+} catch (e) { warnings.push(`injuries: ${e.message}`); }
+
+// Sleeper asks for this list to be fetched at most once a day, so it is kept on disk.
+try {
+  const path = join(OUT, 'sleeper-names.json');
+  const today = new Date().toISOString().slice(0, 10);
+  if (!existsSync(path) || JSON.parse(readFileSync(path, 'utf8')).day !== today) {
+    const all = await (await get('https://api.sleeper.app/v1/players/nfl', 2)).json();
+    const slim = {};
+    for (const [id, p] of Object.entries(all)) {
+      const ps = pos(p.position ?? p.fantasy_positions?.[0] ?? '');
+      if (FANTASY.has(ps) && p.full_name) slim[id] = [p.full_name, ps, team(p.team ?? ''), p.injury_status || '', p.active ? 1 : 0, (p.fantasy_positions ?? []).map(pos).join('/')];
+    }
+    writeFileSync(path, JSON.stringify({ day: today, players: slim }));
+  }
+  for (const [id, [n, p, t, inj, active, fp]] of Object.entries(JSON.parse(readFileSync(path, 'utf8')).players)) {
+    if (!players[id]) { if (active) players[id] = { n, p, t }; else continue; }
+    if (inj && !players[id].inj) players[id].inj = inj;
+    const multi = [...new Set(fp.split('/').filter((x) => FANTASY.has(x)))];
+    if (multi.length > 1) players[id].fp = multi;
+  }
+} catch (e) { warnings.push(`Sleeper player list: ${e.message}`); }
+
+/* ---------- market values ---------- */
+let valueDate = '';
+await readCsv(await dpFile('values-players.csv'), (g) => {
+  const id = fpToSleeper.get(g('fp_id'));
+  valueDate = g('scrape_date');
+  if (id && players[id]) { players[id].v1 = num(g('value_1qb')); players[id].v2 = num(g('value_2qb')); }
+});
+const picks = {};
+await readCsv(await dpFile('values.csv'), (g) => {
+  if (g('pos') === 'PICK') picks[g('player')] = [num(g('value_1qb')), num(g('value_2qb'))];
+});
+if (Object.values(players).filter((p) => p.v1).length < 200) throw new Error('Too few player values matched');
+
+let dealer = false;
+try {
+  const j = await (await get('https://www.dynastydealer.com/api/player-values', 2)).json();
+  let n = 0;
+  for (const p of j.players ?? []) {
+    const v = Number(p.current_value ?? p.base_value);
+    if (p.sleeper_id && players[p.sleeper_id] && v > 0) { players[p.sleeper_id].dd = Math.round(v); n++; }
+  }
+  dealer = n > 100;
+  if (!dealer) warnings.push(`Dynasty Dealer: only ${n} players matched`);
+} catch (e) { warnings.push(`Dynasty Dealer: ${e.message}`); }
+
+// Drop long-retired players nobody can roster, to keep the file small.
+const recent = new Set();
+for (const s of seasons.filter((x) => x >= current - 1)) for (const p of JSON.parse(readFileSync(join(OUT, `stats-${s}.json`), 'utf8')).players) recent.add(p.id);
+for (const [id, p] of Object.entries(players)) if (!p.v1 && !p.dd && !p.st && !recent.has(p.g) && !(p.y >= current - 1) && !p.t) delete players[id];
+
+write('players.json', { players, picks });
+write('meta.json', { built: new Date().toISOString(), season: current, week: lastWeek, nextWeek: upcoming.length ? Math.min(...upcoming) : null, seasons: seasons.sort((a, b) => b - a), valueDate, dealer, warnings });
+rmSync(tmp, { recursive: true, force: true });
+for (const w of warnings) console.warn('warning:', w);
+console.log(`Built through ${current} week ${lastWeek}. ${Object.keys(players).length} players, ${Object.values(players).filter((p) => p.v1).length} with market values.`, statSync(join(OUT, 'players.json')).size);
