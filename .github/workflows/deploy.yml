@@ -1,0 +1,44 @@
+name: Refresh and deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Hourly on game days during the season (UTC, so Monday covers Sunday night).
+    - cron: '23 * * 1,2,9-12 0,1,2,4,5,6'
+    # A few times a day the rest of the time, for values, rosters and corrections.
+    - cron: '41 5,11,17,23 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # Finished seasons, and Sleeper's player list, which may only be fetched once a day.
+      - uses: actions/cache@v4
+        with:
+          path: public/data
+          key: data-${{ hashFiles('scripts/build-data.mjs') }}-${{ steps.day.outputs.day }}
+          restore-keys: data-${{ hashFiles('scripts/build-data.mjs') }}-
+      - run: npm run data
+      - run: npm test
+      - run: npm run build
+      # One commit, replaced each time, so the repository does not grow with every refresh.
+      - name: Publish to gh-pages
+        run: |
+          rm -f dist/data/sleeper-names.json
+          touch dist/.nojekyll
+          cd dist
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Deploy $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
