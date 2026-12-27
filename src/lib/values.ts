@@ -90,7 +90,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 
 const baseline = (sf: boolean) => ({ scoring: preset(1), slots: ['QB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'FLEX', ...(sf ? ['SUPER_FLEX'] : [])], teams: 12 });
 
-/** One long-term price per player: DynastyProcess, averaged with Dynasty Dealer in superflex, the only format it covers. */
+/** One long-term price per player: DynastyProcess, averaged with Dynasty Dealer in superflex, the only format its dynasty prices cover. */
 export function marketPrice(p: Player, sf: boolean): number {
   const v = sf ? p.v2 : p.v1;
   if (sf && p.dd) return v ? (v + p.dd) / 2 : p.dd * 0.8;

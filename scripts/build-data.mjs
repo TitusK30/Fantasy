@@ -317,10 +317,30 @@ if (Object.values(players).filter((p) => p.v1).length < 200) throw new Error('To
 let dealer = false;
 try {
   const j = await (await get('https://www.dynastydealer.com/api/player-values', 2)).json();
+  // Its dynasty prices are superflex whatever the options say, and fall off far more slowly than
+  // DynastyProcess's. Matching rank for rank puts both on one scale before they are averaged.
+  const scale = Object.values(players).map((p) => p.v2 ?? 0).filter(Boolean).sort((a, b) => b - a);
+  const price = (p) => Number(p.current_value ?? p.base_value) || 0;
+  const ranked = (j.players ?? []).filter((p) => p.position !== 'PICK' && price(p) > 0).sort((a, b) => price(b) - price(a));
+  const onScale = (i) => scale[i] ?? 1;
   let n = 0;
+  ranked.forEach((p, i) => {
+    const to = players[p.sleeper_id];
+    // Tight ends are priced for a half-point premium, which the app adds itself when a league has one.
+    if (to) { to.dd = Math.round(onScale(i) * (p.position === 'TE' ? 0.85 : 1)); n++; }
+  });
+  const ORD = ['', '1st', '2nd', '3rd', '4th', '5th'];
   for (const p of j.players ?? []) {
-    const v = Number(p.current_value ?? p.base_value);
-    if (p.sleeper_id && players[p.sleeper_id] && v > 0) { players[p.sleeper_id].dd = Math.round(v); n++; }
+    const m = /^pick_(\d{4})_(\d)_(early|mid|late)$/.exec(p.sleeper_id ?? '');
+    if (!m) continue;
+    const [, year, round, tier] = m;
+    const name = (y) => [`${y} ${tier[0].toUpperCase()}${tier.slice(1)} ${ORD[round]}`, `${y} ${ORD[round]}`];
+    const known = name(year).map((k) => picks[k]).find(Boolean);
+    const before = name(year - 1).map((k) => picks[k]).find(Boolean);
+    const base = known ?? before?.map((v) => v * 0.9);
+    if (!base) continue;
+    const dd = onScale(ranked.filter((x) => price(x) > price(p)).length);
+    picks[name(year)[0]] = [Math.round(base[0]), Math.round((base[1] + dd) / 2)];
   }
   dealer = n > 100;
   if (!dealer) warnings.push(`Dynasty Dealer: only ${n} players matched`);
