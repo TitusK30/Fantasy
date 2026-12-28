@@ -61,9 +61,9 @@ describe.skipIf(!have)('with real players', () => {
   const teams = drafts[0].r.map((r, i) => ({ id: i + 1, name: `T${i + 1}`, players: r.map((e) => e.id), taxi: [], reserve: [], picks: [], wins: 0, losses: 0, ties: 0, pf: 0 }));
   const l = { ...league, rosters: teams, myTeam: 1 }; const reports = analyze(l, v);
   it('finds fair offers for one player', () => {
-    const target = teams[4].players[0]; const price = v.byId.get(target)!.value; const o = offersFor(target, teams[0], teams[4], l, v, reports);
+    const target = teams[4].players[1]; const price = v.byId.get(target)!.value; const o = offersFor(target, teams[0], teams[4], l, v, reports);
     expect(o.length).toBeGreaterThan(0);
-    for (const x of o) { const w = packageValue(x.give.map((id) => v.byId.get(id)!.value)); expect(w / price).toBeGreaterThan(0.96); expect(w / price).toBeLessThan(1.13); expect(x.give.every((id) => teams[0].players.includes(id))).toBe(true); }
+    for (const x of o) { const w = packageValue(x.give.map((id) => v.byId.get(id)!.value), v.star); expect(w / price).toBeGreaterThan(0.96); expect(w / price).toBeLessThan(1.13); expect(x.give.every((id) => teams[0].players.includes(id))).toBe(true); }
     expect(returnsFor(teams[0].players[1], teams[0], l, v, reports).every((x) => x.partner.players.includes(x.get[0]))).toBe(true);
   });
   it('balances three-team trades', () => {

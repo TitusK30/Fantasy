@@ -1,6 +1,7 @@
 /**
  * Builds the JSON the app reads, from public sources:
  *   nflverse        weekly stats, snaps, play-by-play, rosters, injuries, schedule
+ *   Sleeper         completed dynasty trades, once a day (scripts/market.mjs)
  *   DynastyProcess  1QB and superflex dynasty values, pick values, player id map
  *   Dynasty Dealer  trade-based values (optional: the build carries on without it)
  *   Sleeper         player names for ids nobody else maps (optional, once a day)
@@ -12,10 +13,12 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } 
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readCsv } from './csv.mjs';
 import { passBucket, runBucket } from './expected.mjs';
 import { buildCareers } from './careers.mjs';
 import { buildHistory } from './history.mjs';
+import { buildMarket } from './market.mjs';
 import { buildProspects } from './prospects.mjs';
 
 const EXPECTED = JSON.parse(readFileSync(new URL('./expected.json', import.meta.url), 'utf8'));
@@ -316,6 +319,22 @@ try {
   });
 } catch (e) { warnings.push(`injuries: ${e.message}`); }
 
+// Depth charts: o is a player's place in line at their position, 0 for the starter. The file holds every day of the
+// season, newest first, so its first part is enough.
+try {
+  const r = await fetch(`${NFLVERSE}/depth_charts/depth_charts_${current}.csv`, { headers: { range: 'bytes=0-1999999' }, signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`${r.status}`);
+  const part = join(tmp, 'depth.csv'); const text = await r.text(); writeFileSync(part, text.slice(0, text.lastIndexOf('\n')));
+  const line = new Map(); let newest = '';
+  await readCsv(part, (g) => {
+    newest ||= g('dt'); const id = gsisToSleeper.get(g('gsis_id')); const p = pos(g('pos_abb'));
+    if (g('dt') !== newest || g('pos_abb') === 'FB' || !players[id] || players[id].p !== p || !['QB', 'RB', 'WR', 'TE'].includes(p)) return;
+    const k = `${g('team')}|${p}`; line.set(k, [...(line.get(k) ?? []), [num(g('pos_rank')) + num(g('pos_slot')) / 100, id]]);
+  });
+  if (line.size < 100) throw new Error(`only ${line.size} position groups`);
+  for (const list of line.values()) [...new Set(list.sort((a, b) => a[0] - b[0]).map((x) => x[1]))].forEach((id, i) => { players[id].o = i; });
+} catch (e) { warnings.push(`depth charts: ${e.message}`); }
+
 // Sleeper asks for this list to be fetched at most once a day, so it is kept on disk.
 try {
   const path = join(OUT, 'sleeper-names.json');
@@ -364,6 +383,19 @@ await readCsv(await dpFile('values.csv'), (g) => {
 });
 if (Object.values(players).filter((p) => p.v1).length < 200) throw new Error('Too few player values matched');
 
+// Experts' rest-of-season order within each position, 0 for the best. They leave out players who are done for the year.
+try {
+  const ranks = {}; let newest = '';
+  await readCsv(await dpFile('db_fpecr_latest.csv'), (g) => {
+    if (g('page_type') !== 'redraft-overall') return;
+    const id = fpToSleeper.get(g('id')); const e = Number(g('ecr')); newest = g('scrape_date');
+    if (id && players[id] && e) (ranks[players[id].p] ??= []).push([e, id]);
+  });
+  for (const list of Object.values(ranks)) list.sort((a, b) => a[0] - b[0]).forEach(([, id], i) => { players[id].r = i; });
+  if (Object.values(ranks).flat().length < 150) throw new Error(`only ${Object.values(ranks).flat().length} players ranked on ${newest}`);
+} catch (e) { warnings.push(`rest-of-season ranks: ${e.message}`); }
+
+const listed = structuredClone(picks); // the trade market is learned against prices without Dynasty Dealer's
 let dealer = false;
 try {
   const j = await (await get('https://www.dynastydealer.com/api/player-values', 2)).json();
@@ -390,7 +422,7 @@ try {
     const base = known ?? before?.map((v) => v * 0.9);
     if (!base) continue;
     const dd = onScale(ranked.filter((x) => price(x) > price(p)).length);
-    picks[name(year)[0]] = [Math.round(base[0]), Math.round((base[1] + dd) / 2)];
+    picks[name(year)[0]] = [Math.round(base[0]), Math.round(base[1] ** 0.7 * dd ** 0.3)];
   }
   dealer = n > 100;
   if (!dealer) warnings.push(`Dynasty Dealer: only ${n} players matched`);
@@ -402,10 +434,19 @@ for (const s of seasons.filter((x) => x >= current - 1)) for (const p of JSON.pa
 for (const [id, p] of Object.entries(players)) if (!p.v1 && !p.dd && !p.st && !recent.has(p.g) && !(p.y >= current - 1) && !p.t) delete players[id];
 
 try { await buildHistory(OUT, current, fpToSleeper, players); } catch (e) { warnings.push(`value history: ${e.message}`); }
+let trades = 0;
+try {
+  const m = await buildMarket(OUT, JSON.parse(readFileSync(join(OUT, 'history.json'), 'utf8')), players, { ...picks, ...listed }, fileURLToPath(new URL('market-seed.json.gz', import.meta.url)), !upcoming.length || Math.min(...upcoming) > 14);
+  for (const [id, v] of Object.entries(m.players)) players[id].m = v;
+  Object.assign(picks, m.picks);
+  trades = m.trades;
+} catch (e) { warnings.push(`trade market: ${e.message}`); }
 try { warnings.push(...await buildCareers(OUT, seasons, current, (group, file) => download(`${NFLVERSE}/${group}/${file}`))); } catch (e) { warnings.push(`careers: ${e.message}`); }
 try { await buildProspects(OUT, current, download); } catch (e) { warnings.push(`prospects: ${e.message}`); }
+// Next season's schedule, empty until the league publishes it in May.
+write('next.json', { season: current + 1, games: games.filter((g) => g.season === current + 1).map(({ season: _, ...g }) => g) });
 write('players.json', { players, picks });
-write('meta.json', { built: new Date().toISOString(), season: current, week: lastWeek, nextWeek: upcoming.length ? Math.min(...upcoming) : null, seasons: seasons.sort((a, b) => b - a), valueDate, dealer, warnings });
+write('meta.json', { built: new Date().toISOString(), season: current, week: lastWeek, nextWeek: upcoming.length ? Math.min(...upcoming) : null, seasons: seasons.sort((a, b) => b - a), valueDate, dealer, trades, warnings });
 rmSync(tmp, { recursive: true, force: true });
 for (const w of warnings) console.warn('warning:', w);
 console.log(`Built through ${current} week ${lastWeek}. ${Object.keys(players).length} players, ${Object.values(players).filter((p) => p.v1).length} with market values.`, statSync(join(OUT, 'players.json')).size);

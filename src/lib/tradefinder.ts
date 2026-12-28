@@ -29,7 +29,7 @@ export function offersFor(target: string, me: Team, partner: Team, l: League, v:
   const price = target.startsWith('pick:') ? v.pick(partner.picks.find((p) => p.id === target)!) : v.byId.get(target)?.value ?? 0;
   if (!price) return [];
   const r = reports.find((x) => x.team.id === partner.id); const rebuilding = !!r && /rebuild/i.test(r.outlook);
-  const found = combos(pieces(me, v, 20), 3).map((give) => ({ give, worth: packageValue(give.map((x) => x.value)) }))
+  const found = combos(pieces(me, v, 20), 3).map((give) => ({ give, worth: packageValue(give.map((x) => x.value), v.star) }))
     // The other manager has to like it, so offers start at even and can run a little over.
     .filter((x) => x.worth >= price * 0.97 && x.worth <= price * 1.12);
   const need = new Map(r?.positions.map((p) => [p.pos, Math.max(-1, Math.min(1.5, -p.z))]) ?? []);
@@ -51,7 +51,7 @@ export function returnsFor(mine: string, me: Team, l: League, v: LeagueValues, r
   if (!price) return [];
   const all = l.rosters.filter((t) => t.id !== me.id && t.players.length).flatMap((partner) => {
     const r = reports.find((x) => x.team.id === partner.id); const need = Math.max(-1, Math.min(1.5, -(r?.positions.find((p) => p.pos === pos)?.z ?? 0)));
-    return combos(pieces(partner, v, 14), 2).map((get) => ({ get, worth: packageValue(get.map((x) => x.value)) })).filter((x) => x.worth >= price * 0.9 && x.worth <= price * 1.04).map((x): Offer & { score: number } => {
+    return combos(pieces(partner, v, 14), 2).map((get) => ({ get, worth: packageValue(get.map((x) => x.value), v.star) })).filter((x) => x.worth >= price * 0.9 && x.worth <= price * 1.04).map((x): Offer & { score: number } => {
       const get = x.get.map((g) => g.id); const m = impact(me, real([mine]), real(get), l, v).delta; const t = impact(partner, real(get), real([mine]), l, v).delta;
       return { partner, give: [mine], get, mine: m, theirs: t, fairness: price / x.worth - 1, why: need > 0.3 && pos !== 'PICK' ? `They’re thin at ${pos}` : t > 0.3 ? 'Their lineup gets better' : 'The values line up', score: 0.2 * m + 0.15 * t + 0.6 * need - 0.1 * x.get.length };
     }).sort((a, b) => b.score - a.score).slice(0, 3);
@@ -65,7 +65,7 @@ export interface Side3 { team: number; gets: string[]; gives: string[]; in: numb
 export function threeWay(teams: number[], moves: Move[], l: League, v: LeagueValues, worth: (id: string) => number): Side3[] {
   return teams.map((team) => {
     const gets = moves.filter((m) => m.to === team).map((m) => m.id); const gives = moves.filter((m) => m.from === team).map((m) => m.id);
-    const j = judge(gets.map(worth), gives.map(worth)); const t = l.rosters.find((x) => x.id === team);
+    const j = judge(gets.map(worth), gives.map(worth), v.star); const t = l.rosters.find((x) => x.id === team);
     const i = t ? impact(t, real(gives), real(gets), l, v) : null;
     return { team, gets, gives, in: j.a, out: j.b, delta: i?.delta ?? 0, roster: i?.roster ?? 0, limit: i?.limit ?? 0 };
   });
