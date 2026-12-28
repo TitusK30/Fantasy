@@ -14,8 +14,9 @@ export function parseFeed(xml) {
   }).filter((x) => x.t && /^https:\/\/([a-z0-9-]+\.)*espn\.com\//.test(x.u));
 }
 export async function buildNews(out, get) {
-  const items = parseFeed(await (await get(FEED, 2)).text());
-  if (!items.length) throw new Error('the headlines feed was empty');
+  const r = await get(FEED, 2); const body = await r.text(); const items = parseFeed(body);
+  // Says what came back, because the feed can answer a build server differently from a browser.
+  if (!items.length) throw new Error(`no headlines in the feed (status ${r.status}, ${r.headers.get('content-type') ?? 'no type'}, ${body.length} characters, ${r.headers.get('x-amzn-waf-action') ?? 'no challenge'})`);
   writeFileSync(join(out, 'news.json'), JSON.stringify({ items }));
   console.log(`news.json  ${items.length} headlines`);
 }
