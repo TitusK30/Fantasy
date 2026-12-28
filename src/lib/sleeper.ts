@@ -32,7 +32,7 @@ export async function userLeagues(user: string, season: number): Promise<League[
 export function shape(r: RawLeague): League {
   const s = r.settings ?? {};
   return {
-    id: r.league_id, name: r.name, season: Number(r.season), status: r.status, teams: r.total_rosters, type: s.type === 2 ? 'dynasty' : s.type === 1 ? 'keeper' : 'redraft',
+    id: r.league_id, name: r.name, avatar: r.avatar ?? undefined, season: Number(r.season), status: r.status, teams: r.total_rosters, type: s.type === 2 ? 'dynasty' : s.type === 1 ? 'keeper' : 'redraft',
     bestBall: !!s.best_ball, slots: r.roster_positions ?? [], scoring: r.scoring_settings ?? {}, rosters: [], draftRounds: s.draft_rounds || 4,
     playoffs: { start: s.playoff_week_start || 15, teams: s.playoff_teams || 6, roundType: s.playoff_round_type || 0 }, median: !!s.league_average_match, divisions: s.divisions || 0,
     deadline: s.trade_deadline, previous: r.previous_league_id && r.previous_league_id !== '0' ? r.previous_league_id : undefined,

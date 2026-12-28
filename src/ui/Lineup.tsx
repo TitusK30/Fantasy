@@ -1,17 +1,18 @@
 import { useState } from 'preact/hooks';
-import { SLOT_NAMES } from '../lib/lineup';
 import { advise, locked, type WeekLine } from '../lib/week';
 import { league, scores, setLineup, week, weekly } from '../state';
-import { cx, Name, nth, one, Pos, Segmented, signed } from './bits';
+import { Card, Empty, Figures, Hero, join, More, Name, one, Row, Segmented, signed } from './bits';
 import { useScores } from './Home';
+import { Icon } from './icons';
 import { NeedTeam } from './Need';
+import { slotName } from './Team';
 
 export function LineupPage() {
-  const l = league.value; const now = week.value; const [ahead, setAhead] = useState<'now' | 'next'>('now');
+  const l = league.value; const now = week.value; const [ahead, setAhead] = useState<'now' | 'next'>('now'); const [view, setView] = useState<'best' | 'sit'>('best');
   useScores(l.rosters.length ? [l] : []);
   const me = l.rosters.find((t) => t.id === l.myTeam);
-  if (!me) return <NeedTeam title="Start/sit helper" />;
-  if (!now) return <><h1>Start/sit helper</h1><section class="card"><p>No games are scheduled right now.</p></section></>;
+  if (!me) return <NeedTeam title="Start or sit" back="team" />;
+  if (!now) return <><Hero title="Start or sit" back="team" /><Empty icon="lineup" title="No games right now">Lineup help comes back when the next week is scheduled.</Empty></>;
   const w = ahead === 'next' ? now + 1 : now; const p = weekly(l, w);
   const points = w === now ? scores.value[l.id]?.find((m) => m.roster_id === l.myTeam)?.players_points : undefined;
   /** Real points once a player's game is over, the estimate until then. */
@@ -20,30 +21,28 @@ export function LineupPage() {
   const plan = advise(l, me, setLineup(l), p);
   const starting = new Set(plan.seats.map((s) => s.best));
   const bench = me.players.filter((id) => !starting.has(id) && !me.taxi.includes(id)).map(p).filter((x): x is WeekLine => !!x).sort((a, b) => b.pts - a.pts);
-  const last = 18;
+  const change = !l.bestBall && plan.swaps.length > 0 && plan.gain > 0.3; const last = 18;
   return (
     <>
-      <h1>Start/sit helper</h1>
-      {now < last && <Segmented label="Week" value={ahead} onChange={setAhead} options={[['now', `Week ${now}`], ['next', `Week ${now + 1}`]]} />}
-      <section class="card">
-        {l.bestBall ? <p>Best ball sets your lineup for you. This is the one we’d expect to count.</p> : plan.swaps.length && plan.gain > 0.3 ? <>
-          <h2>Worth about {one(plan.gain)} more points</h2>
-          {plan.swaps.map((s) => <div key={s.in} class="swap item"><span>Start <Name id={s.in}>{p(s.in)!.v.player.n}</Name></span><span class="gain"><b class="good">{signed(s.gain)}</b></span><span>{s.out ? <>Sit <Name id={s.out}>{p(s.out)?.v.player.n ?? 'this player'}</Name></> : 'Fills an empty spot'}</span></div>)}
-          <a class="btn" href={`https://sleeper.com/leagues/${l.id}/team`} target="_blank" rel="noopener">Open in Sleeper</a></> : <><h2>Your lineup is set</h2><p>Nothing on your bench projects better.</p></>}
-      </section>
-      <section class="card"><div class="row between"><h2>Best lineup</h2><b>{one(sum(plan.seats.map((s) => s.best)))}</b></div>
-        {plan.seats.map((s, i) => { const x = s.best ? p(s.best) : undefined; return x ? <Line key={i} x={x} actual={actual(x)} tag={SLOT_NAMES[s.slot] ?? s.slot} isNew={!l.bestBall && s.best !== undefined && !plan.seats.some((o) => o.current === s.best)} /> : <div key={i} class="asset"><span class="slot">{SLOT_NAMES[s.slot] ?? s.slot}</span><span class="grow bad">Nobody available</span></div>; })}</section>
-      <section class="card"><h2>Sit</h2>{bench.map((x) => <Line key={x.id} x={x} actual={actual(x)} sit />)}</section>
-      <p class="note">Our own estimates, not Sleeper’s projections. They use recent scoring, how many points the opponent gives up to the position, the betting line and injuries. The range covers about 6 in 10 games.</p>
+      <Hero title="Start or sit" back="team" info={<><p>These are our own estimates, not Sleeper’s projections.</p><p>They use recent scoring, how many points the opponent gives up to the position, the betting line and injuries.</p><p><b>Easy</b> and <b>Tough</b> describe how many points the opponent allows to that position.</p><p>The small range under a projection covers about 6 in 10 games. Finished games show the real score.</p></>}>
+        <Figures items={[['Our estimate for your best lineup', one(sum(plan.seats.map((s) => s.best)))], ...(change ? [['You’d gain', signed(plan.gain)] as [string, string]] : [])]} />
+        {now < last && <Segmented label="Week" value={ahead} onChange={setAhead} options={[['now', `Week ${now}`], ['next', `Week ${now + 1}`]]} />}
+      </Hero>
+      {l.bestBall ? <p class="fix ok"><Icon n="check" size={20} />Best ball sets your lineup for you</p> : change ? <Card title="Make these moves">
+        <div>{plan.swaps.map((s) => <div key={s.in} class="swap"><span><small>Start</small><Name id={s.in}>{p(s.in)!.v.player.n}</Name></span><b class="good">{signed(s.gain)}</b><span>{s.out ? <><small>Sit</small><Name id={s.out}>{p(s.out)?.v.player.n ?? 'this player'}</Name></> : <small class="nowrap">Fills an empty spot</small>}</span></div>)}</div>
+        <a class="btn primary" href={`https://sleeper.com/leagues/${l.id}/team`} target="_blank" rel="noopener">Change it in Sleeper<Icon n="out" size={18} /></a></Card>
+        : <p class="fix ok"><Icon n="check" size={20} />Your lineup is set</p>}
+      <Segmented label="Players" value={view} onChange={setView} options={[['best', 'Start'], ['sit', 'Sit']]} />
+      <Card flush key={view}>
+        {view === 'best' ? plan.seats.map((s, i) => { const x = s.best ? p(s.best) : undefined; return x ? <Line key={i} x={x} actual={actual(x)} slot={s.slot} isNew={!l.bestBall && !plan.seats.some((o) => o.current === s.best)} /> : <p key={i} class="blank">Nobody available for {slotName(s.slot)}</p>; })
+          : <More items={bench} first={10}>{(x) => <Line key={x.id} x={x} actual={actual(x)} />}</More>}</Card>
     </>
   );
 }
 
-function Line({ x, tag, sit, isNew, actual }: { x: WeekLine; actual?: number; tag?: string; sit?: boolean; isNew?: boolean }) {
-  const g = x.game;
-  const bits = [g ? `${g.home ? 'vs' : 'at'} ${g.opp}` : '', g && x.oppRank && !locked(g) ? `${x.oppRank <= 16 ? `${nth(x.oppRank)} most` : `${nth(33 - x.oppRank)} fewest`} points to ${x.v.pos}s` : g?.final ? 'final' : locked(g) ? 'playing now' : '', x.why].filter(Boolean);
-  return (
-    <div class={cx('asset', sit && x.out && 'sit')}>{tag ? <span class="slot">{tag}</span> : <Pos p={x.v.pos} />}<span class="grow"><Name id={x.id}>{x.v.player.n}</Name>{isNew && <small class="good">Move in</small>}<small>{bits.join(', ')}</small></span>
-      <span class="gain">{actual !== undefined ? <><b>{one(actual)}</b><small>scored</small></> : <><b>{one(x.pts)}</b>{x.pts > 0 && <small>{Math.round(x.low)} to {Math.round(x.high)}</small>}</>}</span></div>
-  );
+function Line({ x, slot, isNew, actual }: { x: WeekLine; actual?: number; slot?: string; isNew?: boolean }) {
+  const g = x.game; const n = x.oppRank;
+  const status = !g ? x.why || 'No game' : g.final ? 'Final' : locked(g) ? 'Live' : x.out && x.why ? x.why : n ? (n <= 10 ? 'Easy' : n >= 23 ? 'Tough' : '') : '';
+  return <Row id={x.id} pos={x.v.pos} name={x.v.player.n} inj={x.v.player.inj} tag={isNew ? 'Move in' : undefined} dim={x.out && actual === undefined} lead={slot && slotName(slot)} meta={join(g && `${g.home ? 'vs' : 'at'} ${g.opp}`, status)}
+    big={one(actual ?? x.pts)} small={actual !== undefined ? 'scored' : x.pts > 0 ? `${Math.round(x.low)} to ${Math.round(x.high)}` : undefined} />;
 }

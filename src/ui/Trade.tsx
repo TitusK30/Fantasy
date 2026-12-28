@@ -1,194 +1,157 @@
 import { useMemo, useState } from 'preact/hooks';
 import { impact, judge, tradeIdeas, type Idea } from '../lib/analysis';
+import type { Team } from '../lib/league';
 import { pitch, type Tone } from '../lib/pitch';
 import type { Odds } from '../lib/season';
-import { meta } from '../lib/data';
-import type { Team } from '../lib/league';
-import { asset, clearTrade, genericPicks, horizon, iGet, iGive, league, odds, partnerId, reports, seasonOf, setHorizon, sub, values, week, type AssetView } from '../state';
+import { asset, clearTrade, iGet, iGive, league, odds, partnerId, reports, seasonOf, sub, values, week, type AssetView } from '../state';
+import { AssetPicker, assetsOf } from './AssetPicker';
+import { AssetRow, Badge, Card, cx, fmt, Hero, Horizon, Info, More, one, pct, Quick, Segmented, signed, TeamSheet, tone } from './bits';
+import { TradeField } from './field';
 import { FinderPage } from './Finder';
 import { HistoryPage } from './History';
+import { Icon } from './icons';
 import { MarketPage } from './Market';
-import { ThreePage } from './Three';
 import { LONG } from './names';
-import { cx, fmt, Name, one, pct, Pick, Pos, Sections, Segmented, Sheet, signed } from './bits';
+import { ThreePage } from './Three';
 
 export function TradePage() {
-  return <><Sections tab="trade" items={[['calc', 'Calculator'], ['finder', 'Trade finder'], ['three', 'Three teams'], ['market', 'Buy and sell'], ['history', 'History']]} />{sub.value === 'finder' ? <FinderPage /> : sub.value === 'three' ? <ThreePage /> : sub.value === 'market' ? <MarketPage /> : sub.value === 'history' ? <HistoryPage /> : <Calculator />}</>;
+  return sub.value === 'finder' ? <FinderPage /> : sub.value === 'three' ? <ThreePage /> : sub.value === 'market' ? <MarketPage /> : sub.value === 'history' ? <HistoryPage /> : <Calculator />;
 }
+const real = (ids: string[]) => ids.filter((x) => !x.startsWith('pick:'));
 
 function Calculator() {
   const l = league.value;
-  const [adding, setAdding] = useState<'get' | 'give' | null>(null);
+  const [adding, setAdding] = useState<'get' | 'give' | null>(null); const [picking, setPicking] = useState(false); const [after, setAfter] = useState<'lineups' | 'odds' | 'pitch'>('lineups');
   const me = l.rosters.find((t) => t.id === l.myTeam);
   const partner = l.rosters.find((t) => t.id === partnerId.value);
   const gets = iGet.value.map(asset).filter((x) => !!x); const gives = iGive.value.map(asset).filter((x) => !!x);
   const v = judge(gets.map((x) => x.value), gives.map((x) => x.value));
-  const both = gets.length > 0 && gives.length > 0;
-  const light = v.winner === 'a' ? 'give' : 'get';
+  const both = gets.length > 0 && gives.length > 0; const any = gets.length > 0 || gives.length > 0;
+  const hasOdds = !!week.value && week.value < (l.playoffs?.start ?? 15) && l.status === 'in_season'; const tab = after === 'odds' && !hasOdds ? 'lineups' : after;
   return (
     <>
-      <div class="row between"><h1>Trade calculator</h1>{(gets.length > 0 || gives.length > 0) && <button class="btn quiet" onClick={clearTrade}>Clear</button>}</div>
-      <Horizon />
-      {me && <Pick label="Trade with" value={partnerId.value ?? ''} onChange={(x) => { partnerId.value = x ? Number(x) : null; iGet.value = []; }} options={[['', 'Pick a team'], ...l.rosters.filter((t) => t.id !== me.id).map((t) => [t.id, t.name] as [number, string])]} />}
+      <Hero title="Trade" right={<>{any && <button class="pill" onClick={clearTrade}>Clear</button>}<Horizon /></>}
+        info={<><p>Add what each side gets. The ball moves toward whoever comes out ahead, and midfield is an even trade.</p><p>A package counts for less than the sum of its parts, because one star fills a single lineup spot.</p><p>The button beside this one shifts values between winning now and the long term.</p></>}>
+        {me && <button class={cx('with', !partner && 'blank-team')} onClick={() => setPicking(true)}>{partner ? <Badge name={partner.name} avatar={partner.avatar} /> : <span class="badge"><Icon n="plus" /></span>}<span class="grow"><small>Trading with</small><b>{partner?.name ?? 'Choose a team'}</b></span><Icon n="down" size={20} /></button>}
+        {both ? <div class="verdict" aria-live="polite"><b>{v.winner === null ? 'Fair trade' : v.label === 'Lopsided' ? (v.winner === 'a' ? 'You win big' : 'They win big') : `${v.label} to ${v.winner === 'a' ? 'you' : 'them'}`}</b><TradeField share={v.share} /><div class="totals"><span>You give <b>{fmt(v.b)}</b></span><span>You get <b>{fmt(v.a)}</b></span></div></div>
+          : !any && <Quick tab="trade" items={[['finder', 'Trade finder', 'search'], ['market', 'Buy and sell', 'market'], ['three', 'Three teams', 'three'], ['history', 'Past trades', 'clock']]} />}
+      </Hero>
       <section class="sides">
         <Side title="You get" list={gets} total={v.a} onAdd={() => setAdding('get')} onRemove={(id) => { iGet.value = iGet.value.filter((x) => x !== id); }} disabled={!!me && !partner} />
         <Side title="You give" list={gives} total={v.b} onAdd={() => setAdding('give')} onRemove={(id) => { iGive.value = iGive.value.filter((x) => x !== id); }} />
       </section>
-      {both && (
-        <section class={cx('card verdict', v.winner === 'a' && 'win', v.winner === 'b' && 'lose')} aria-live="polite">
-          <p class="big">{v.winner === null ? 'Fair trade' : `${v.label} to ${v.winner === 'a' ? 'you' : (partner?.name ?? 'them')}`}</p>
-          <div class="beam" aria-hidden="true"><i style={{ width: `${v.share * 100}%` }} /></div>
-          <div class="row between"><span>You get {fmt(v.a)}</span><span>You give {fmt(v.b)}</span></div>
-          {v.winner && <Even need={v.needed} side={light} partner={partner} me={me} />}
-          <p class="note">Totals count a package for less than its parts, because one star fills a single lineup spot.</p>
-        </section>)}
-      {both && me && partner && <><Lineups me={me} partner={partner} /><Chances me={me} partner={partner} /><Pitch me={me} partner={partner} /></>}
-      {me && l.rosters.length > 1 && <Ideas me={me} />}
-      {values.value.superflex && meta.value?.dealer && <Credit />}
+      {both && v.winner && <Even need={v.needed} side={v.winner === 'a' ? 'give' : 'get'} partner={partner} me={me} />}
+      {both && me && partner && <>
+        <Segmented label="What it means" value={tab} onChange={setAfter} options={[['lineups', 'Lineups'], ...(hasOdds ? [['odds', 'Season odds'] as ['odds', string]] : []), ['pitch', 'Message']]} />
+        {tab === 'lineups' ? <Lineups me={me} partner={partner} /> : tab === 'odds' ? <Chances key={`${iGet.value}|${iGive.value}`} me={me} partner={partner} /> : <Pitch me={me} partner={partner} />}</>}
+      {me && l.rosters.length > 1 && !both && <Ideas me={me} />}
+      {picking && me && <TeamSheet l={l} title="Trade with" value={partnerId.value} teams={l.rosters.filter((t) => t.id !== me.id)} onPick={(id) => { if (id !== partnerId.value) iGet.value = []; partnerId.value = id; }} onClose={() => setPicking(false)} />}
       {adding && <Adder side={adding} team={me ? (adding === 'get' ? partner : me) : undefined} onClose={() => setAdding(null)} />}
     </>
   );
 }
-export const Credit = () => <p class="note">Superflex values include <a href="https://www.dynastydealer.com" target="_blank" rel="noopener">Values by Dynasty Dealer</a>.</p>;
-
-export function Horizon() {
-  const h = horizon.value;
-  return (
-    <label class="horizon"><span>Win now</span><input type="range" min="0" max="1" step="0.05" value={h} aria-label="Balance between this season and long-term value" onInput={(e) => setHorizon(Number(e.currentTarget.value))} /><span>Long term</span></label>
-  );
-}
-
-function Side({ title, list, total, onAdd, onRemove, disabled }: { title: string; list: AssetView[]; total: number; onAdd: () => void; onRemove: (id: string) => void; disabled?: boolean }) {
-  return (
-    <div class="card side">
-      <div class="row between"><h2>{title}</h2>{list.length > 0 && <b>{fmt(total)}</b>}</div>
-      {list.map((a) => (
-        <div key={a.id} class="asset"><Pos p={a.pos} /><span class="grow">{a.pick ? <b>{a.name}</b> : <Name id={a.id}>{a.name}</Name>}<small>{a.sub}</small></span><b class="val">{fmt(a.value)}</b><button class="x" aria-label={`Remove ${a.name}`} onClick={() => onRemove(a.id)}>×</button></div>))}
-      <button class="btn add" onClick={onAdd} disabled={disabled}>{disabled ? 'Pick a team first' : 'Add player or pick'}</button>
-    </div>
-  );
-}
-
-function assetsOf(team?: Team): AssetView[] {
-  const ids = team ? [...team.players, ...team.picks.map((p) => p.id)] : [...values.value.list.filter((x) => x.value > 0).map((x) => x.id), ...genericPicks().map((p) => p.id)];
-  return ids.map(asset).filter((x) => !!x).sort((a, b) => b.value - a.value);
+const Side = ({ title, list, total, onAdd, onRemove, disabled }: { title: string; list: AssetView[]; total: number; onAdd: () => void; onRemove: (id: string) => void; disabled?: boolean }) => (
+  <Card title={title} end={list.length > 1 && <b>{fmt(total)}</b>} flush>
+    {list.map((a) => <AssetRow key={a.id} id={a.id} end={<button class="x" aria-label={`Remove ${a.name}`} onClick={() => onRemove(a.id)}><Icon n="close" size={18} /></button>} />)}
+    <button class="add" onClick={onAdd} disabled={disabled}><span><Icon n="plus" size={20} /></span>{disabled ? 'Choose a team first' : list.length ? 'Add another' : 'Add a player or pick'}</button>
+  </Card>
+);
+function Adder({ side, team, onClose }: { side: 'get' | 'give'; team?: Team; onClose: () => void }) {
+  const target = side === 'get' ? iGet : iGive; const other = side === 'get' ? iGive : iGet;
+  const all = useMemo(() => assetsOf(team).filter((a) => !other.value.includes(a.id)), [team, side]);
+  return <AssetPicker title={side === 'get' ? 'You get' : 'You give'} items={all} on={(id) => target.value.includes(id)} onFlip={(id) => { target.value = target.value.includes(id) ? target.value.filter((x) => x !== id) : [...target.value, id]; }} onClose={onClose} />;
 }
 
 /** Pieces that would close the gap, from the side that is short. */
 function Even({ need, side, partner, me }: { need: number; side: 'get' | 'give'; partner?: Team; me?: Team }) {
   const target = side === 'get' ? iGet : iGive;
   const taken = new Set([...iGet.value, ...iGive.value]);
-  const options = assetsOf(me ? (side === 'get' ? partner : me) : undefined).filter((a) => !taken.has(a.id)).sort((a, b) => Math.abs(a.value - need) - Math.abs(b.value - need)).slice(0, 3);
+  const options = assetsOf(me ? (side === 'get' ? partner : me) : undefined).filter((a) => !taken.has(a.id)).sort((a, b) => Math.abs(a.value - need) - Math.abs(b.value - need)).slice(0, 4);
   return (
-    <div class="even"><p>{side === 'get' ? 'Ask for' : 'Adding'} about <b>{fmt(need)}</b> more {side === 'get' ? 'to even it out' : 'would even it out'}:</p>
-      <div class="chips">{options.map((o) => <button key={o.id} class="chip" onClick={() => { target.value = [...target.value, o.id]; }}>+ {o.name} ({fmt(o.value)})</button>)}</div></div>
+    <div class="even"><h3>{side === 'get' ? 'Ask for one of these to even it out' : 'Add one of these to even it out'}</h3>
+      <div class="chips slide">{options.map((o) => <button key={o.id} class="chip" onClick={() => { target.value = [...target.value, o.id]; }}><Icon n="plus" size={16} />{o.name} <small>{fmt(o.value)}</small></button>)}</div></div>
   );
 }
 
 function Lineups({ me, partner }: { me: Team; partner: Team }) {
   const l = league.value; const v = values.value;
-  const real = (ids: string[]) => ids.filter((x) => !x.startsWith('pick:'));
   const get = real(iGet.value); const give = real(iGive.value);
   const mine = impact(me, give, get, l, v); const theirs = impact(partner, get, give, l, v);
-  const before = new Map(mine.before.map((x) => [x.id, x]));
-  const changed = mine.after.filter((x) => !before.has(x.id));
-  const dropped = mine.before.filter((x) => !mine.after.some((y) => y.id === x.id));
+  const inn = mine.after.filter((x) => !mine.before.some((y) => y.id === x.id)); const out = mine.before.filter((x) => !mine.after.some((y) => y.id === x.id));
+  const names = (xs: typeof inn) => xs.map((x) => `${v.byId.get(x.id)!.player.n} (${one(x.pts)})`).join(', ');
   return (
-    <section class="card">
-      <h2>Starting lineups</h2>
-      <div class="deltas">
-        <div><span>You</span><b class={cx('big', mine.delta > 0.05 && 'good', mine.delta < -0.05 && 'bad')}>{signed(mine.delta)}</b><small>points a game</small></div>
-        <div><span>{partner.name}</span><b class={cx('big', theirs.delta > 0.05 && 'good', theirs.delta < -0.05 && 'bad')}>{signed(theirs.delta)}</b><small>points a game</small></div>
-      </div>
-      {changed.length > 0 && <p>Into your lineup: {changed.map((x) => `${v.byId.get(x.id)!.player.n} (${one(x.pts)})`).join(', ')}</p>}
-      {dropped.length > 0 && <p>Out of your lineup: {dropped.map((x) => `${v.byId.get(x.id)!.player.n} (${one(x.pts)})`).join(', ')}</p>}
-      {mine.roster > mine.limit && <p class="warn">You’d have {mine.roster} players for {mine.limit} spots, so you’d drop {mine.roster - mine.limit}.</p>}
-    </section>
+    <Card title="Starting lineups" end={<small>points a game</small>}>
+      <div class="deltas"><div><span>You</span><b class={tone(mine.delta)}>{signed(mine.delta)}</b></div><div><span>{partner.name}</span><b class={tone(theirs.delta)}>{signed(theirs.delta)}</b></div></div>
+      {inn.length > 0 && <p><span class="hint">In: </span>{names(inn)}</p>}{out.length > 0 && <p><span class="hint">Out: </span>{names(out)}</p>}
+      {mine.roster > mine.limit && <p class="warn">You’d need to drop {mine.roster - mine.limit} {mine.roster - mine.limit === 1 ? 'player' : 'players'} to fit.</p>}
+    </Card>
   );
 }
 
-export function Ideas({ me }: { me: Team }) {
+/** One suggested trade, short enough to read at a glance. */
+export function Deal({ partner, get, give, mine, theirs, onClick }: { partner?: Team; get?: string[]; give?: string[]; mine: number; theirs?: number; onClick: () => void }) {
+  const names = (ids: string[]) => <span>{ids.map((id) => <b key={id}>{asset(id)?.name}</b>)}</span>;
+  return (
+    <button class="card deal" onClick={onClick}>
+      {get && <span class="deal-row"><small>Get</small>{names(get)}</span>}{give && <span class="deal-row"><small>Give</small>{names(give)}</span>}
+      <span class="deal-foot"><span class="row">{partner && <><Badge size="sm" name={partner.name} avatar={partner.avatar} /><small class="clip">{partner.name}</small></>}</span><span class="row"><span class={cx('gain', tone(mine))}>You {signed(mine)}</span>{theirs !== undefined && <span class={cx('gain', tone(theirs))}>Them {signed(theirs)}</span>}</span></span>
+    </button>
+  );
+}
+function Ideas({ me }: { me: Team }) {
   const l = league.value; const v = values.value;
   const [open, setOpen] = useState(false);
   const ideas = useMemo(() => (open ? tradeIdeas(me, l, v) : []), [open, me, l, v]);
-  const names = (ids: string[]) => ids.map((id) => v.byId.get(id)!.player.n).join(' + ');
   const use = (i: Idea) => { partnerId.value = i.partner.id; iGet.value = i.get; iGive.value = i.give; scrollTo({ top: 0, behavior: 'smooth' }); };
+  if (!open) return <Card title="Need an idea?"><p class="hint">Find fair trades that make both lineups better.</p><button class="btn primary" onClick={() => setOpen(true)}><Icon n="wand" size={20} />Find trades for me</button></Card>;
   return (
-    <section class="card">
-      <h2>Trade ideas</h2>
-      {!open ? <><p>Find fair trades that improve both starting lineups.</p><button class="btn" onClick={() => setOpen(true)}>Find trades</button></>
-        : ideas.length ? ideas.map((i, k) => (
-          <button key={k} class="idea" onClick={() => use(i)}><span class="grow"><small>{i.partner.name}</small><span>Get <b>{names(i.get)}</b></span><span>Give <b>{names(i.give)}</b></span></span><span class="gain"><b class="good">{signed(i.mine)}</b><small>pts/g</small></span></button>))
-          : <p>No fair trade helps both lineups right now. Try moving the slider, or check back after the next games.</p>}
-    </section>
-  );
-}
-
-function Adder({ side, team, onClose }: { side: 'get' | 'give'; team?: Team; onClose: () => void }) {
-  const [q, setQ] = useState('');
-  const target = side === 'get' ? iGet : iGive;
-  const other = side === 'get' ? iGive : iGet;
-  const all = useMemo(() => assetsOf(team), [team, side]);
-  const list = all.filter((a) => a.name.toLowerCase().includes(q.trim().toLowerCase()) && !other.value.includes(a.id)).slice(0, 60);
-  const flip = (id: string) => { target.value = target.value.includes(id) ? target.value.filter((x) => x !== id) : [...target.value, id]; };
-  return (
-    <Sheet title={side === 'get' ? `You get${team ? ` from ${team.name}` : ''}` : 'You give'} onClose={onClose}>
-      <input class="search" type="search" placeholder="Search players or picks" aria-label="Search players or picks" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
-      {list.map((a) => (
-        <button key={a.id} class="asset pickable" aria-pressed={target.value.includes(a.id)} onClick={() => flip(a.id)}><Pos p={a.pos} /><span class="grow"><b>{a.name}</b><small>{a.sub}</small></span><b class="val">{fmt(a.value)}</b><span class="check" aria-hidden="true">{target.value.includes(a.id) ? '✓' : '+'}</span></button>))}
-      {!list.length && <p>No match for “{q}”.</p>}
-    </Sheet>
+    <><div class="card-head"><h2>Trades that help both teams</h2><Info title="Trade ideas"><p>Each one is close to even value and improves both starting lineups. The numbers are points a game.</p><p>Tap one to open it in the calculator.</p></Info></div>
+      <More items={ideas} first={4} step={4}>{(i, k) => <Deal key={k} partner={i.partner} get={i.get} give={i.give} mine={i.mine} theirs={i.theirs} onClick={() => use(i)} />}</More>
+      {!ideas.length && <Card><p>No fair trade helps both lineups right now. Try changing what matters more to you at the top.</p></Card>}</>
   );
 }
 
 /** Reruns the season with both lineups changed. Same random numbers each time, so the difference is the trade. */
 function Chances({ me, partner }: { me: Team; partner: Team }) {
   const l = league.value; const v = values.value;
-  const [out, setOut] = useState<{ key: string; a: Map<number, Odds>; b: Map<number, Odds> } | string | null>(null);
-  const real = (ids: string[]) => ids.filter((x) => !x.startsWith('pick:'));
+  const [out, setOut] = useState<{ a: Map<number, Odds>; b: Map<number, Odds> } | string | null>(null);
   const get = real(iGet.value); const give = real(iGive.value);
-  const key = `${get}|${give}|${partner.id}`;
-  if (!week.value || week.value >= (l.playoffs?.start ?? 15) || l.status !== 'in_season') return null;
   const run = async () => {
     setOut('Playing out the season…');
     try {
       const data = await seasonOf(l);
       const change = new Map([[me.id, impact(me, give, get, l, v).delta], [partner.id, impact(partner, get, give, l, v).delta]]);
-      setOut({ key, a: odds(l, data), b: odds(l, data, change) });
+      setOut({ a: odds(l, data), b: odds(l, data, change) });
     } catch (e) { setOut((e as Error).message); }
   };
-  const show = out && typeof out !== 'string' && out.key === key ? out : null;
-  const line = (t: Team, k: 'playoffs' | 'title') => `${pct(show!.a.get(t.id)![k])} → ${pct(show!.b.get(t.id)![k])}`;
+  const line = (t: Team, k: 'playoffs' | 'title') => { const s = out as { a: Map<number, Odds>; b: Map<number, Odds> }; const a = s.a.get(t.id)![k]; const b = s.b.get(t.id)![k]; return <>{pct(a)} → <b class={tone(b - a, 0.005)}>{pct(b)}</b></>; };
   return (
-    <section class="card"><h2>Season odds</h2>
-      {show ? <div class="scroll"><table><thead><tr><th>Team</th><th class="n">Playoffs</th><th class="n">Title</th></tr></thead><tbody>{[me, partner].map((t) => <tr key={t.id}><td>{t === me ? 'You' : t.name}</td><td class="n"><b>{line(t, 'playoffs')}</b></td><td class="n"><b>{line(t, 'title')}</b></td></tr>)}</tbody></table></div>
-        : <>{typeof out === 'string' ? <p role="status">{out}</p> : <p>See how this trade moves both teams’ playoff and title chances.</p>}<button class="btn" onClick={run}>Check the odds</button></>}
-    </section>
+    <Card title="Season odds">
+      {out && typeof out !== 'string' ? <table><thead><tr><th>Team</th><th class="n">Playoffs</th><th class="n">Title</th></tr></thead><tbody>{[me, partner].map((t) => <tr key={t.id}><td>{t === me ? 'You' : t.name}</td><td class="n">{line(t, 'playoffs')}</td><td class="n">{line(t, 'title')}</td></tr>)}</tbody></table>
+        : <><p class="hint" role="status">{out ?? 'See how this trade moves both teams’ playoff and title chances.'}</p><button class="btn primary" onClick={run}>Check the odds</button></>}
+    </Card>
   );
 }
 
 function Pitch({ me, partner }: { me: Team; partner: Team }) {
   const l = league.value; const v = values.value;
-  const [open, setOpen] = useState(false);
-  const [tone, setTone] = useState<Tone>('friendly');
+  const [voice, setVoice] = useState<Tone>('friendly');
   const [edit, setEdit] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const gets = iGet.value.map(asset).filter((x) => !!x); const gives = iGive.value.map(asset).filter((x) => !!x);
   const weak = (id: number) => reports.value.find((r) => r.team.id === id)?.positions.filter((p) => p.z < -0.3 && !['K', 'DEF'].includes(p.pos)).sort((a, b) => a.z - b.z) ?? [];
   const theirs = weak(partner.id).find((p) => gives.some((g) => g.pos === p.pos)); const mine = weak(me.id).find((p) => gets.some((g) => g.pos === p.pos));
-  const real = (xs: AssetView[]) => xs.filter((x) => !x.pick).map((x) => x.id);
   const verdict = judge(gets.map((x) => x.value), gives.map((x) => x.value));
   const text = edit ?? pitch({
-    to: partner.owner ?? partner.name, give: gives.map((g) => g.name.replace(/ \(.*\)$/, '')), get: gets.map((g) => g.name.replace(/ \(.*\)$/, '')), theirGain: impact(partner, real(gets), real(gives), l, v).delta,
+    to: partner.owner ?? partner.name, give: gives.map((g) => g.name.replace(/ \(.*\)$/, '')), get: gets.map((g) => g.name.replace(/ \(.*\)$/, '')), theirGain: impact(partner, real(iGet.value), real(iGive.value), l, v).delta,
     theirNeed: theirs && LONG[theirs.pos].toLowerCase(), iGiveNeed: !!theirs, myNeed: mine && LONG[mine.pos].toLowerCase(), fairness: (verdict.a - verdict.b) / Math.max(verdict.a, verdict.b, 1),
-  }, tone);
+  }, voice);
   const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* the text is selectable either way */ } };
   return (
-    <section class="card"><h2>Trade pitch</h2>
-      {!open ? <><p>Get a message to send {partner.owner ?? partner.name} with this offer.</p><button class="btn" onClick={() => { setEdit(null); setOpen(true); }}>Write the pitch</button></> : <>
-        <Segmented label="Tone" value={tone} onChange={(t) => { setTone(t); setEdit(null); }} options={[['friendly', 'Friendly'], ['direct', 'Direct'], ['short', 'Short']]} />
-        <textarea aria-label="Message" rows={7} value={text} onInput={(e) => setEdit(e.currentTarget.value)} />
-        <div class="row"><button class="btn primary" onClick={copy}>{copied ? 'Copied' : 'Copy message'}</button>{'share' in navigator && <button class="btn" onClick={() => { void navigator.share({ text }).catch(() => {}); }}>Share</button>}</div></>}
-    </section>
+    <Card title={`Message for ${partner.owner ?? partner.name}`}>
+      <Segmented label="Tone" value={voice} onChange={(t) => { setVoice(t); setEdit(null); }} options={[['friendly', 'Friendly'], ['direct', 'Direct'], ['short', 'Short']]} />
+      <textarea aria-label="Message" rows={7} value={text} onInput={(e) => setEdit(e.currentTarget.value)} />
+      <div class="btns"><button class="btn primary" onClick={copy}><Icon n={copied ? 'check' : 'copy'} size={20} />{copied ? 'Copied' : 'Copy'}</button>{'share' in navigator && <button class="btn" onClick={() => { void navigator.share({ text }).catch(() => {}); }}><Icon n="share" size={20} />Share</button>}</div>
+    </Card>
   );
 }

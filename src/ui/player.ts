@@ -1,3 +1,4 @@
+import { computed } from '@preact/signals';
 import { useMemo } from 'preact/hooks';
 import { players, recent } from '../lib/data';
 import { rule, values } from '../state';
@@ -5,7 +6,8 @@ import { rule, values } from '../state';
 type Get = (c: string) => number;
 export interface LogRow { week: number; opp: string; pts: number; post: boolean; g: Get }
 /** Explorer rows carry nflverse ids; everything else uses Sleeper ids. */
-export const sleeperId = (id: string) => (players.value[id] ? id : Object.keys(players.value).find((k) => players.value[k].g === id));
+const byStatId = computed(() => new Map(Object.entries(players.value).filter(([, p]) => p.g).map(([k, p]) => [p.g!, k])));
+export const sleeperId = (id: string) => (players.value[id] ? id : byStatId.value.get(id));
 export function usePlayer(id: string) {
   const sid = sleeperId(id); const v = sid ? values.value.byId.get(sid) : undefined; const gsis = sid ? players.value[sid].g : id;
   const log = useMemo(() => recent.value.map((s) => {

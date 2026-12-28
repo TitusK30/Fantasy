@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
 export function ticks(lo: number, hi: number, n = 5): number[] {
@@ -73,8 +73,8 @@ export function Scatter({ dots, xLabel, yLabel, fx, fy, series }: { dots: Dot[];
       {series.length > 1 && <Legend names={series} />}
       <div class="plot">
         <svg width={w} height={h} role="img" aria-label={`${yLabel} against ${xLabel}, ${dots.length} points`} onPointerMove={(e) => show(nearest(e))} onClick={(e) => { const d = nearest(e as unknown as PointerEvent); show(d); if (d && matchMedia('(hover: hover)').matches) d.onClick?.(); }}>
-          {ticks(y0, y1).map((t) => <g key={t}><line class="grid" x1={m.l} x2={w - m.r} y1={Y(t)} y2={Y(t)} /><text class="tick" x={m.l - 6} y={Y(t) + 4} text-anchor="end">{tickText(t)}</text></g>)}
-          {ticks(x0, x1).map((t) => <text key={t} class="tick" x={X(t)} y={h - m.b + 16} text-anchor="middle">{tickText(t)}</text>)}
+          {ticks(y0, y1).map((t) => <g key={t}><line class="grid" x1={m.l} x2={w - m.r} y1={Y(t)} y2={Y(t)} /><text class="tick-text" x={m.l - 6} y={Y(t) + 4} text-anchor="end">{tickText(t)}</text></g>)}
+          {ticks(x0, x1).map((t) => <text key={t} class="tick-text" x={X(t)} y={h - m.b + 16} text-anchor="middle">{tickText(t)}</text>)}
           <line class="ref" x1={X(mx)} x2={X(mx)} y1={m.t} y2={h - m.b} /><line class="ref" x1={m.l} x2={w - m.r} y1={Y(my)} y2={Y(my)} />
           {dots.map((d) => <circle key={d.key} cx={X(d.x)} cy={Y(d.y)} r="4.5" fill={SERIES[d.series]} class="dot" />)}
           {labels.map((d) => { const left = X(d.x) + 8 + d.label.length * 5.8 > w - 2; return <text key={d.key} class="dot-label" x={X(d.x) + (left ? -8 : 8)} y={Y(d.y) + 4} text-anchor={left ? 'end' : 'start'}>{d.label}</text>; })}
@@ -82,20 +82,22 @@ export function Scatter({ dots, xLabel, yLabel, fx, fy, series }: { dots: Dot[];
         </svg>
         <Tip t={tip} w={w} />
       </div>
-      <p class="note">Dashed lines mark the average: {fx(mx)} {xLabel.toLowerCase()}, {fy(my)} {yLabel.toLowerCase()}.</p>
+      <p class="hint center">Dotted lines mark the average</p>
     </div>
   );
 }
 const Legend = ({ names }: { names: string[] }) => <div class="legend">{names.map((n, i) => <span key={n}><i style={{ background: SERIES[i] }} />{n}</span>)}</div>;
 
 export interface Line { key: string; label: string; points: { x: number; y: number }[] }
-export function Lines({ lines, xText, fy, label, tip = xText }: { lines: Line[]; xText: (x: number) => string; fy: (v: number) => string; label: string; tip?: (x: number) => string }) {
+export function Lines({ lines, xText, fy, label, tip = xText, zero = true }: { zero?: boolean; lines: Line[]; xText: (x: number) => string; fy: (v: number) => string; label: string; tip?: (x: number) => string }) {
   const [ref, w] = useWidth();
   const [at, setAt] = useState<number | null>(null);
-  const h = 280; const m = { l: 44, r: 22, t: 24, b: 28 };
+  const h = 230; const m = { l: 40, r: 12, t: 24, b: 28 }; const area = useId();
   const xs = [...new Set(lines.flatMap((l) => l.points.map((p) => p.x)))].sort((a, b) => a - b);
   const ys = lines.flatMap((l) => l.points.map((p) => p.y));
-  const y0 = Math.min(0, ...ys); const y1 = Math.max(...ys, y0 + 1) * 1.05;
+  const low = Math.min(...ys); const high = Math.max(...ys);
+  // Prices rarely come near zero, so their charts zoom in on the range that matters.
+  const y0 = zero ? Math.min(0, low) : Math.max(0, low - Math.max(high - low, high * 0.1) * 0.25); const y1 = Math.max(high + (high - y0) * 0.05, y0 + 1);
   const X = (v: number) => m.l + (xs.length > 1 ? (v - xs[0]) / (xs.at(-1)! - xs[0]) : 0.5) * (w - m.l - m.r); const Y = (v: number) => h - m.b - ((v - y0) / (y1 - y0)) * (h - m.t - m.b);
   const every = Math.ceil(xs.length / Math.floor((w - 60) / (xText(xs[0]).length > 5 ? 56 : 34)));
   const move = (e: PointerEvent) => { const px = e.clientX - ref.current!.getBoundingClientRect().left; setAt(xs.reduce((a, b) => (Math.abs(X(b) - px) < Math.abs(X(a) - px) ? b : a), xs[0])); };
@@ -104,10 +106,11 @@ export function Lines({ lines, xText, fy, label, tip = xText }: { lines: Line[];
       {lines.length > 1 && <Legend names={lines.map((l) => l.label)} />}
       <div class="plot">
         <svg width={w} height={h} role="img" aria-label={`${label} over time`} onPointerMove={move} onPointerDown={move}>
-          {ticks(y0, y1).map((t) => <g key={t}><line class="grid" x1={m.l} x2={w - m.r} y1={Y(t)} y2={Y(t)} /><text class="tick" x={m.l - 6} y={Y(t) + 4} text-anchor="end">{tickText(t)}</text></g>)}
-          {xs.map((x, i) => i % every === 0 && <text key={x} class="tick" x={X(x)} y={h - 8} text-anchor="middle">{xText(x)}</text>)}
+          {ticks(y0, y1, 4).map((t) => <g key={t}><line class="grid" x1={m.l} x2={w - m.r} y1={Y(t)} y2={Y(t)} /><text class="tick-text" x={m.l - 6} y={Y(t) + 4} text-anchor="end">{tickText(t)}</text></g>)}
+          {xs.map((x, i) => i % every === 0 && <text key={x} class="tick-text" x={X(x)} y={h - 8} text-anchor="middle">{xText(x)}</text>)}
           {at !== null && <line class="cross" x1={X(at)} x2={X(at)} y1={m.t} y2={h - m.b} />}
-          {lines.map((l, i) => <g key={l.key}><polyline points={l.points.map((p) => `${X(p.x)},${Y(p.y)}`).join(' ')} fill="none" stroke={SERIES[i]} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+          {lines.length === 1 && lines[0].points.length > 1 && <><defs><linearGradient id={area} x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--s1)" stop-opacity=".28" /><stop offset="1" stop-color="var(--s1)" stop-opacity="0" /></linearGradient></defs><polygon fill={`url(#${area})`} points={`${X(lines[0].points[0].x)},${h - m.b} ${lines[0].points.map((p) => `${X(p.x)},${Y(p.y)}`).join(' ')} ${X(lines[0].points.at(-1)!.x)},${h - m.b}`} /></>}
+          {lines.map((l, i) => <g key={l.key}><polyline points={l.points.map((p) => `${X(p.x)},${Y(p.y)}`).join(' ')} fill="none" stroke={SERIES[i]} stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
             {l.points.filter((p, k) => p.x === at || k === l.points.length - 1).map((p) => <circle key={p.x} class="dot" cx={X(p.x)} cy={Y(p.y)} r="4.5" fill={SERIES[i]} />)}</g>)}
           <text class="axis" x={m.l} y={14}>{label}</text>
         </svg>
@@ -133,12 +136,12 @@ export function Histogram({ data, label, f }: { data: { v: number; name: string 
     <div class="chart" ref={ref} onPointerLeave={() => setHit(null)}>
       <div class="plot">
         <svg width={w} height={h} role="img" aria-label={`Distribution of ${label}`}>
-          {ticks(0, top, 4).filter(Number.isInteger).map((v) => <g key={v}><line class="grid" x1={m.l} x2={w - m.r} y1={Y(v)} y2={Y(v)} /><text class="tick" x={m.l - 6} y={Y(v) + 4} text-anchor="end">{v}</text></g>)}
+          {ticks(0, top, 4).filter(Number.isInteger).map((v) => <g key={v}><line class="grid" x1={m.l} x2={w - m.r} y1={Y(v)} y2={Y(v)} /><text class="tick-text" x={m.l - 6} y={Y(v) + 4} text-anchor="end">{v}</text></g>)}
           {bins.map((b, i) => { const x = m.l + i * band + (band - bw) / 2; const y = Y(b.items.length); const r = Math.min(4, h - m.b - y); return (
             <g key={b.from} onPointerEnter={() => setHit(i)} onPointerDown={() => setHit(i)}>
               <rect x={m.l + i * band} y={m.t} width={band} height={h - m.t - m.b} fill="transparent" />
               {b.items.length > 0 && <path d={`M${x},${h - m.b}V${y + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${h - m.b}z`} fill="var(--s1)" opacity={hit === null || hit === i ? 1 : 0.55} />}
-              {i % every === 0 && <text class="tick" x={m.l + i * band} y={h - m.b + 16} text-anchor="middle">{tickText(b.from)}</text>}
+              {i % every === 0 && <text class="tick-text" x={m.l + i * band} y={h - m.b + 16} text-anchor="middle">{tickText(b.from)}</text>}
             </g>); })}
           <text class="axis" x={m.l} y={14}>Count</text><text class="axis" x={w - m.r} y={h - 6} text-anchor="end">{label}</text>
         </svg>

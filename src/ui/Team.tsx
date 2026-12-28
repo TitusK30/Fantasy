@@ -1,57 +1,45 @@
+import { useState } from 'preact/hooks';
 import type { TeamReport } from '../lib/analysis';
 import { SLOT_NAMES } from '../lib/lineup';
-import { asset, go, league, partnerId, reports, sub, teamView, values } from '../state';
+import { clearTrade, go, league, partnerId, reports, sub, teamView, values } from '../state';
+import { AssetRow, Badge, Card, Empty, Figures, fmt, Hero, Horizon, Info, join, More, nth, one, Quick, Row, Segmented, TeamSheet } from './bits';
+import { Strengths } from './charts';
+import { Icon } from './icons';
 import { LineupPage } from './Lineup';
 import { LONG } from './names';
 import { OutlookPage } from './Outlook';
 import { WaiversPage } from './Waivers';
-import { cx, fmt, Name, nth, one, Pick, Pos, Sections } from './bits';
-import { Strengths } from './charts';
-import { Horizon, Ideas } from './Trade';
 
 export function TeamPage() {
-  return <><Sections tab="team" items={[['grade', 'Grade'], ['lineup', 'Start/sit'], ['waivers', 'Waivers'], ['outlook', 'Outlook']]} />{sub.value === 'lineup' ? <LineupPage /> : sub.value === 'waivers' ? <WaiversPage /> : sub.value === 'outlook' ? <OutlookPage /> : <Grade />}</>;
+  return sub.value === 'lineup' ? <LineupPage /> : sub.value === 'waivers' ? <WaiversPage /> : sub.value === 'outlook' ? <OutlookPage /> : <Grade />;
 }
+/** A slot name short enough for the left edge of a row. */
+export const slotName = (s: string) => ({ FLEX: 'Flex', SUPER_FLEX: 'Super', REC_FLEX: 'W/T', WRRB_FLEX: 'W/R', IDP_FLEX: 'IDP' })[s] ?? (s.length > 5 ? (SLOT_NAMES[s] ?? s).slice(0, 5) : s);
 
 function Grade() {
-  const l = league.value; const all = reports.value;
-  if (!all.length) return <><h1>Team analyzer</h1><section class="card"><p>Team grades compare every roster in a league, so they need a synced Sleeper league.</p><button class="btn primary" onClick={() => go('home', 'leagues')}>Connect Sleeper</button></section></>;
+  const l = league.value; const all = reports.value; const [picking, setPicking] = useState(false); const [list, setList] = useState<'start' | 'bench' | 'picks'>('start');
+  if (!all.length) return <><Hero title="Team" /><Empty icon="team" title="See your team’s grade" action={<button class="btn primary" onClick={() => go('home', 'leagues')}>Connect Sleeper</button>}>Grades compare every roster in a league, so they need a Sleeper league.</Empty></>;
   const r = all.find((x) => x.team.id === (teamView.value ?? l.myTeam)) ?? all[0];
-  const n = all.length; const v = values.value;
-  const mine = r.team.id === l.myTeam;
-  const ranked = [...r.positions].sort((a, b) => b.z - a.z);
-  const strong = ranked.filter((p) => p.z > 0.4); const weak = ranked.filter((p) => p.z < -0.4).reverse();
+  const n = all.length; const v = values.value; const mine = r.team.id === l.myTeam;
   const starting = new Set(r.lineup.map((x) => x.id));
   const bench = r.team.players.filter((id) => !starting.has(id)).map((id) => v.byId.get(id)).filter((x) => !!x).sort((a, b) => b.value - a.value);
+  const show = list === 'picks' && !r.team.picks.length ? 'start' : list;
   return (
     <>
-      <Pick label="Team" value={r.team.id} onChange={(x) => { teamView.value = Number(x); }} options={all.map((x) => [x.team.id, x.team.name + (x.team.id === l.myTeam ? ' (you)' : '')])} />
-      <section class="card report">
-        <div class="grade huge">{r.grade}</div>
-        <div><h1>{r.team.name}</h1><p>{r.outlook}. {nth(r.ranks.overall)} of {n} overall.</p></div>
-      </section>
-      <Horizon />
-      <dl class="tiles">
-        <div><dt>Starting lineup</dt><dd>{one(r.points)}</dd><small>{nth(r.ranks.points)} of {n}, points a game</small></div>
-        <div><dt>Total value</dt><dd>{fmt(r.value)}</dd><small>{nth(r.ranks.value)} of {n}</small></div>
-        <div><dt>Bench depth</dt><dd>{nth(r.ranks.depth)}</dd><small>of {n}</small></div>
-        <div><dt>Average age</dt><dd>{one(r.avgAge)}</dd><small>weighted by value</small></div>
-      </dl>
-      <section class="card">
-        <h2>Strong and weak spots</h2>
-        <Strengths rows={r.positions.map((p) => ({ label: p.pos, z: p.z, text: `${nth(p.rank)}` }))} />
-        {strong.length > 0 && <p><b class="good">Strong:</b> {strong.map((p) => `${LONG[p.pos].toLowerCase()} (${nth(p.rank)}, ${one(p.pts)} pts)`).join(', ')}.</p>}
-        {weak.length > 0 && <p><b class="bad">Weak:</b> {weak.map((p) => `${LONG[p.pos].toLowerCase()} (${nth(p.rank)}, ${one(p.pts)} pts)`).join(', ')}.</p>}
-        {!strong.length && !weak.length && <p>Close to league average everywhere.</p>}
-      </section>
+      <Hero title={mine ? 'My team' : r.team.name} back={mine ? undefined : () => { teamView.value = null; }} right={<Horizon />} info={<><p><b>The grade</b> compares this team with the rest of the league, using its best lineup, total value and depth.</p><p><b>Lineup</b> is the best starting lineup’s projected points a game under this league’s scoring.</p><p><b>Average age</b> counts valuable players more.</p></>}>
+        <div class="report"><span class="grade">{r.grade}</span><div class="grow">{mine && <b>{r.team.name}</b>}<span>{r.outlook}, {nth(r.ranks.overall)} of {n}</span><button class="pill" onClick={() => setPicking(true)}><Icon n="players" size={18} />Other teams</button></div></div>
+        {mine && <Quick tab="team" items={[['lineup', 'Start or sit', 'lineup'], ['waivers', 'Waivers', 'add'], ['outlook', 'Outlook', 'outlook']]} />}
+      </Hero>
+      <Card><Figures items={[['Lineup', one(r.points), nth(r.ranks.points)], ['Value', r.value >= 10000 ? `${(r.value / 1000).toFixed(1)}K` : fmt(r.value), nth(r.ranks.value)], ['Depth', nth(r.ranks.depth), `of ${n}`], ['Age', one(r.avgAge), 'average']]} /></Card>
+      <Card title="Strong and weak spots"><Strengths rows={r.positions.map((p) => ({ label: p.pos, z: p.z, text: nth(p.rank) }))} /></Card>
       <Partners r={r} mine={mine} />
-      {mine && <Ideas me={r.team} />}
-      <section class="card"><h2>Best lineup</h2>
-        {r.lineup.map((x) => { const p = v.byId.get(x.id)!; return <div key={x.id} class="asset"><span class="slot">{SLOT_NAMES[x.slot] ?? x.slot}</span><span class="grow"><Name id={x.id}>{p.player.n}</Name><small>{[p.player.t, p.player.inj].filter(Boolean).join(', ')}</small></span><b class="val">{one(x.pts)}</b></div>; })}</section>
-      <section class="card"><h2>Bench</h2>
-        {bench.map((p) => <div key={p.id} class="asset"><Pos p={p.pos} /><span class="grow"><Name id={p.id}>{p.player.n}</Name><small>{[p.player.t || 'Free agent', `${one(p.form.proj)} pts/g`, p.player.inj].filter(Boolean).join(', ')}</small></span><b class="val">{fmt(p.value)}</b></div>)}</section>
-      {r.team.picks.length > 0 && <section class="card"><div class="row between"><h2>Draft picks</h2><b>{fmt(r.pickValue)}</b></div>
-        {r.team.picks.map((p) => asset(p.id)!).sort((a, b) => b.value - a.value).map((a) => <div key={a.id} class="asset"><Pos p="PICK" /><span class="grow">{a.name}</span><b class="val">{fmt(a.value)}</b></div>)}</section>}
+      {picking && <TeamSheet l={l} title="Choose a team" value={r.team.id} onPick={(id) => { teamView.value = id === l.myTeam ? null : id; scrollTo(0, 0); }} onClose={() => setPicking(false)} />}
+      <Segmented label="Roster" value={show} onChange={setList} options={[['start', 'Starters'], ['bench', 'Bench'], ...(r.team.picks.length ? [['picks', 'Picks'] as ['picks', string]] : [])]} />
+      <Card flush key={show}>
+        {show === 'start' && r.lineup.map((x) => { const p = v.byId.get(x.id)!; return <Row key={x.id} id={x.id} pos={p.pos} name={p.player.n} inj={p.player.inj} lead={slotName(x.slot)} meta={p.player.t} big={one(x.pts)} small="pts" />; })}
+        {show === 'bench' && <More items={bench}>{(p) => <Row key={p.id} id={p.id} pos={p.pos} name={p.player.n} inj={p.player.inj} meta={join(p.player.t || 'Free agent', `${one(p.form.proj)} pts`)} big={fmt(p.value)} />}</More>}
+        {show === 'picks' && <More items={[...r.team.picks].sort((a, b) => v.pick(b) - v.pick(a))}>{(p) => <AssetRow key={p.id} id={p.id} />}</More>}
+      </Card>
     </>
   );
 }
@@ -63,11 +51,11 @@ function Partners({ r, mine }: { r: TeamReport; mine: boolean }) {
     const need = pair.filter((p) => p.me < 0 && p.them > 0).sort((a, b) => b.them - b.me - (a.them - a.me))[0];
     const offer = pair.filter((p) => p.me > 0 && p.them < 0).sort((a, b) => b.me - b.them - (a.me - a.them))[0];
     return { o, need, offer, fit: need && offer ? Math.min(need.them - need.me, offer.me - offer.them) : 0 };
-  }).filter((x) => x.fit > 0.5).sort((a, b) => b.fit - a.fit).slice(0, 4);
+  }).filter((x) => x.fit > 0.5).sort((a, b) => b.fit - a.fit).slice(0, 3);
   if (!fits.length) return null;
   return (
-    <section class="card"><h2>Best trade partners</h2>
-      {fits.map((f) => <button key={f.o.team.id} class={cx('idea')} onClick={() => { if (mine) { partnerId.value = f.o.team.id; go('trade'); } else teamView.value = f.o.team.id; }}><span class="grow"><b>{f.o.team.name}</b><span>Has {LONG[f.need!.pos].toLowerCase()} depth, needs {LONG[f.offer!.pos].toLowerCase()}</span></span><span aria-hidden="true">›</span></button>)}
-    </section>
+    <Card title="Best trade partners" end={<Info title="Best trade partners"><p>These teams are strong where {mine ? 'you are' : 'this team is'} weak, and weak where {mine ? 'you are' : 'it is'} strong.</p></Info>}>
+      <div class="list">{fits.map((f) => <button key={f.o.team.id} class="line" onClick={() => { if (mine) { clearTrade(); partnerId.value = f.o.team.id; go('trade'); } else { teamView.value = f.o.team.id; scrollTo(0, 0); } }}><Badge name={f.o.team.name} avatar={f.o.team.avatar} /><span class="grow"><b>{f.o.team.name}</b><small>Has {LONG[f.need!.pos].toLowerCase()}s, needs {LONG[f.offer!.pos].toLowerCase()}s</small></span><Icon n="next" size={18} /></button>)}</div>
+    </Card>
   );
 }

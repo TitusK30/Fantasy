@@ -25,7 +25,7 @@ const route = signal(fromHash());
 export const tab = computed(() => route.value.tab);
 /** Section within a tab, such as #/team/waivers. Empty means the tab's first section. */
 export const sub = computed(() => route.value.sub);
-addEventListener('hashchange', () => { route.value = fromHash(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { route.value = fromHash(); openPlayer.value = null; scrollTo(0, 0); });
 export const go = (t: Tab, s = '') => { location.hash = `/${t}${s ? `/${s}` : ''}`; };
 /** Sleeper id, or an nflverse id for players Sleeper does not list. */
 export const openPlayer = signal<string | null>(null);
