@@ -121,7 +121,6 @@ textarea { font: inherit; color: inherit; width: 100%; border: 1px solid var(--l
 .back { align-self: flex-start; color: var(--ink2); text-decoration: none; }
 .idea-card { width: 100%; gap: 6px; } .idea-card > span:first-of-type { font-size: 13px; color: var(--ink2); }
 .idea small + b { margin-left: 2px; } .idea .grow > span { display: block; }
-.headline { display: flex; flex-direction: column; gap: 2px; text-decoration: none; padding: 8px 0; border-top: 1px solid var(--line); }
 .clock.mine { background: var(--brand); color: var(--on-brand); }
 .ideas { display: flex; flex-direction: column; gap: 8px; } .ideas .btn { text-align: left; font-weight: 500; background: var(--card); }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 44px; }

@@ -2,7 +2,7 @@
 import { impact, judge } from '../lib/analysis';
 import { priceTrend, signals, waivers } from '../lib/advice';
 import { careerBook, similar } from '../lib/career';
-import { age, loadCareers, loadHistory, loadNews, loadProspects, meta, players } from '../lib/data';
+import { age, loadCareers, loadHistory, loadProspects, meta, players } from '../lib/data';
 import { DEFAULT_COLS, formatStat, newQuery, noSituation, run, statById, STATS, type Query, type Situation } from '../lib/explore';
 import { lookUp, readPages, type Source, type Tool } from '../lib/gemini';
 import { describe } from '../lib/league';
@@ -10,7 +10,6 @@ import { compileSeason } from '../lib/scoring';
 import { offersFor } from '../lib/tradefinder';
 import { advise } from '../lib/week';
 import { asset, genericPicks, league, reports, rule, setLineup, values, week, weekly } from '../state';
-import { headlinesFor } from './PlayerPage';
 import { start, type Chart, type View } from './Stats';
 
 export type Card = { kind: 'stats'; title: string; view: View; rows: [string, string][] } | { kind: 'trade'; partner: number | null; get: string[]; give: string[]; text: string } | { kind: 'player'; id: string; name: string } | { kind: 'sources'; list: Source[]; suggestions?: string };
@@ -129,13 +128,12 @@ export function tools(addCard: (c: Card) => void): Tool[] {
       run: async (a) => (await loadProspects()).players.filter((p) => !a.position || p.p === a.position).sort((x, y) => y.score - x.score).slice(0, Math.min(40, Number(a.limit) || 15)).map((p) => `${p.n}, ${p.p}, ${p.school}, score ${p.score} of 99`) },
     { name: 'search_web', description: 'Current news from the internet: injuries, trades, depth charts, coaching, anything newer than or missing from the app data.', parameters: OBJ({ query: STR }, ['query']),
       run: async ({ query }) => {
-        const q = String(query); const items = (await loadNews().catch(() => null))?.items ?? []; const words = plain(q).split(' ').filter((x) => x.length > 3); const who = v.list.slice(0, 400).find((x) => plain(q).includes(plain(x.player.n)));
-        const heads = (who ? headlinesFor(items, who.player.n) : items.filter((x) => words.filter((y) => plain(`${x.t} ${x.d}`).includes(y)).length >= 2)).slice(0, 6);
+        const q = String(query);
         let found: Awaited<ReturnType<typeof lookUp>> = null; let failed = ''; try { found = await lookUp(q); } catch (e) { failed = (e as Error).message; }
-        const list = [...(found?.sources ?? []), ...heads.map((x) => ({ title: `ESPN: ${x.t}`, url: x.u }))]; if (list.length) addCard({ kind: 'sources', list: list.slice(0, 8), suggestions: found?.suggestions });
-        return { ...(found ? { found: found.text } : { found: null, note: `The web search did not work${failed ? ` (${failed})` : ''}. Say so, and do not answer current events from memory.` }), espnHeadlines: heads.map((x) => ({ title: x.t, summary: x.d, date: x.at ? new Date(x.at).toDateString() : undefined, url: x.u })) };
+        if (found) addCard({ kind: 'sources', list: found.sources.slice(0, 8), suggestions: found.suggestions });
+        return found ? { found: found.text } : { found: null, note: `The web search did not work${failed ? ` (${failed})` : ''}. Say so, and do not answer current events from memory.` };
       } },
-    { name: 'read_page', description: 'Opens one web page, such as a link the person pasted or a headline from search_web.', parameters: OBJ({ url: STR, question: STR }, ['url', 'question']),
+    { name: 'read_page', description: 'Opens one web page, such as a link the person pasted or a source from search_web.', parameters: OBJ({ url: STR, question: STR }, ['url', 'question']),
       run: async ({ url, question }) => { if (!/^https?:\/\//.test(String(url))) return { error: 'That is not a web address.' }; const p = await readPages([String(url)], String(question)); if (p) addCard({ kind: 'sources', list: p.sources }); return p ? { found: p.text } : { error: 'Google could not open that page.' }; } },
   ];
 }

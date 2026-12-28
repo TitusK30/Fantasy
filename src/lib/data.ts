@@ -26,8 +26,6 @@ export interface Prospect { id: string; n: string; p: string; school: string; ye
 export interface Careers { players: StatPlayer[]; cols: { player: number[]; season: number[]; team: string[]; games: number[] } & Record<string, number[] | string[]>; missed: Record<string, [season: number, from: number, to: number, games: number, why: string][]>; missedSeasons: number[] }
 export const loadCareers = () => load<Careers>('careers');
 export const loadHistory = () => load<History>('history');
-export interface Headline { t: string; d: string; u: string; at: number }
-export const loadNews = () => load<{ items: Headline[] }>('news');
 export const loadProspects = () => load<{ year: number; players: Prospect[] }>('prospects');
 
 export const meta = signal<Meta | null>(null);
