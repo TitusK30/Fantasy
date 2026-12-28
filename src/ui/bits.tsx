@@ -53,6 +53,9 @@ export function Sheet({ title, onClose, children }: { title: ComponentChildren; 
 /** Sections within a tab. The first one is the default. */
 export const Sections = ({ tab, items }: { tab: Tab; items: [string, string][] }) => {
   const on = items.some(([k]) => k === sub.value) ? sub.value : items[0][0];
-  return <div class="sections" role="group" aria-label="Section">{items.map(([k, text], i) => <button key={k} aria-current={k === on ? 'page' : undefined} onClick={() => go(tab, i ? k : '')}>{text}</button>)}</div>;
+  const bar = useRef<HTMLDivElement>(null);
+  // Scrolls only the bar, never the page, so a section past the edge is not cut off.
+  useEffect(() => { const el = bar.current; const b = el?.querySelector<HTMLElement>('[aria-current]'); if (el && b) el.scrollLeft = b.offsetLeft - el.offsetLeft - (el.clientWidth - b.offsetWidth) / 2; }, [on]);
+  return <div ref={bar} class="sections" role="group" aria-label="Section">{items.map(([k, text], i) => <button key={k} aria-current={k === on ? 'page' : undefined} onClick={() => go(tab, i ? k : '')}>{text}</button>)}</div>;
 };
 export const pct = (x: number) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);

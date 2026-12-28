@@ -2,12 +2,17 @@ import { useMemo, useState } from 'preact/hooks';
 import { age, meta } from '../lib/data';
 import { league, sub, values } from '../state';
 import { cx, fmt, Name, one, Pos, Sections, Segmented } from './bits';
+import { DraftRoom, MockPage } from './Draft';
+import { PlayerPage } from './PlayerPage';
+import { PricesPage } from './Prices';
 import { RookiesPage } from './Rookies';
 import { Credit, Horizon } from './Trade';
 
 const ALL = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'];
 export function PlayersPage() {
-  return <><Sections tab="players" items={[['rank', 'Rankings'], ['rookies', 'Rookie board']]} />{sub.value === 'rookies' ? <RookiesPage /> : <Rankings />}</>;
+  if (sub.value.startsWith('p-')) return <PlayerPage key={sub.value} id={sub.value.slice(2)} />;
+  const Section = { prices: PricesPage, rookies: RookiesPage, draft: DraftRoom, mock: MockPage }[sub.value] ?? Rankings;
+  return <><Sections tab="players" items={[['rank', 'Rankings'], ['prices', 'Value history'], ['draft', 'Draft room'], ['mock', 'Mock draft'], ['rookies', 'Rookie board']]} /><Section /></>;
 }
 
 function Rankings() {

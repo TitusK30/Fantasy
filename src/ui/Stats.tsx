@@ -2,18 +2,19 @@ import { signal } from '@preact/signals';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { meta, players } from '../lib/data';
 import { DEFAULT_COLS, formatStat, GROUPS, hasSituation, newQuery, noSituation, run, statById, STATS, type Query, type Result, type Situation } from '../lib/explore';
-import { league, openPlayer, rule } from '../state';
+import { go, league, openPlayer, rule } from '../state';
 import { Chips, cx, Name, Num, Pick, Pos, Segmented, Sheet } from './bits';
 import { Bars, Histogram, Lines, Scatter } from './charts';
 
-type Chart = 'table' | 'bars' | 'scatter' | 'trend' | 'spread';
-interface View { q: Query; cols: string[]; sort: string; desc: boolean; chart: Chart; x: string; y: string }
+export type Chart = 'table' | 'bars' | 'scatter' | 'trend' | 'spread';
+export interface View { q: Query; cols: string[]; sort: string; desc: boolean; chart: Chart; x: string; y: string }
 const KEY = 'views';
 const read = (): Record<string, View> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } };
 const saved = signal(read());
 const keep = (v: Record<string, View>) => { saved.value = v; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* storage full */ } };
 const view = signal<View | null>(null);
-const start = (season: number): View => ({ q: newQuery(season), cols: DEFAULT_COLS.ALL, sort: 'fpts', desc: true, chart: 'table', x: 'opps', y: 'fppg' });
+export const openView = (v: View) => { view.value = v; go('stats'); };
+export const start = (season: number): View => ({ q: newQuery(season), cols: DEFAULT_COLS.ALL, sort: 'fpts', desc: true, chart: 'table', x: 'opps', y: 'fppg' });
 
 const PRESETS: [string, (s: number) => View][] = [
   ['Points leaders', start],

@@ -5,6 +5,7 @@ import { render } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { boot, loadError, meta, refreshIfStale } from './lib/data';
 import { go, league, leagues, openPlayer, selectLeague, syncIfOld, tab, type Tab } from './state';
+import { AskPage } from './ui/Ask';
 import { HomePage } from './ui/Home';
 import { PlayerSheet } from './ui/PlayerSheet';
 import { PlayersPage } from './ui/Players';
@@ -13,10 +14,10 @@ import { TeamPage } from './ui/Team';
 import { TradePage } from './ui/Trade';
 
 const ICONS: Record<Tab, string> = {
-  home: 'M4 20V9l8-5 8 5v11h-5v-6H9v6z', trade: 'M4 8h13l-4-4M20 16H7l4 4', team: 'M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z', stats: 'M5 20v-7M12 20V4M19 20v-11', players: 'M5 6h14M5 12h14M5 18h9',
+  home: 'M4 20V9l8-5 8 5v11h-5v-6H9v6z', trade: 'M4 8h13l-4-4M20 16H7l4 4', team: 'M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z', stats: 'M5 20v-7M12 20V4M19 20v-11', players: 'M5 6h14M5 12h14M5 18h9', ask: 'M4 5h16v11H11l-5 4v-4H4z',
 };
-const NAMES: Record<Tab, string> = { home: 'Home', trade: 'Trade', team: 'Team', stats: 'Stats', players: 'Rankings' };
-const PAGES = { home: HomePage, trade: TradePage, team: TeamPage, stats: StatsPage, players: PlayersPage };
+const NAMES: Record<Tab, string> = { home: 'Home', trade: 'Trade', team: 'Team', stats: 'Stats', players: 'Rankings', ask: 'Ask' };
+const PAGES = { home: HomePage, trade: TradePage, team: TeamPage, stats: StatsPage, players: PlayersPage, ask: AskPage };
 
 function App() {
   useEffect(() => {

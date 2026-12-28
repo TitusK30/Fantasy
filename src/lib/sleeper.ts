@@ -1,4 +1,5 @@
 import type { League, Pick, Team } from './league';
+import { preset } from './scoring';
 
 const API = 'https://api.sleeper.app/v1';
 async function get<T>(path: string): Promise<T> {
@@ -126,4 +127,28 @@ export async function pastTrades(l: League): Promise<PastTrade[]> {
   }
   for (const t of out) for (const s of t.sides) for (const g of s.got) if (g.pick) g.pick.became = became.get(`${g.pick.season}:${g.pick.round}:${g.pick.from}`);
   return out.sort((a, b) => b.date - a.date);
+}
+
+/* ---------- drafts ---------- */
+export interface Draft { draft_id: string; league_id: string | null; season: string; status: 'pre_draft' | 'drafting' | 'paused' | 'complete'; type: string; start_time: number | null; settings: Record<string, number>; metadata?: { name?: string; scoring_type?: string } | null; draft_order: Record<string, number> | null; slot_to_roster_id?: Record<string, number> | null }
+export interface DraftPick { pick_no: number; round: number; draft_slot: number; roster_id: number | null; picked_by: string; player_id: string; is_keeper?: boolean | null; metadata?: { first_name?: string; last_name?: string; position?: string; team?: string; amount?: string } | null }
+export interface TradedPick { season: string; round: number; roster_id: number; owner_id: number }
+export const leagueDrafts = (league: string) => get<Draft[] | null>(`/league/${league}/drafts`).then((d) => d ?? []);
+export async function draftState(id: string): Promise<{ draft: Draft; picks: DraftPick[]; traded: TradedPick[] }> {
+  const [draft, picks, traded] = await Promise.all([get<Draft | null>(`/draft/${id}`), get<DraftPick[] | null>(`/draft/${id}/picks`), get<TradedPick[] | null>(`/draft/${id}/traded_picks`)]);
+  if (!draft) throw new Error('Sleeper has no draft at that link.');
+  return { draft, picks: picks ?? [], traded: traded ?? [] };
+}
+/** Accepts a Sleeper draft link or a bare id. */
+export const draftId = (text: string) => /(\d{15,20})/.exec(text)?.[1] ?? null;
+/** A draft that belongs to none of the synced leagues still says enough to value players: slots, scoring and size. */
+export function draftLeague(d: Draft): League {
+  const s = d.settings; const kind = d.metadata?.scoring_type ?? 'ppr';
+  const names: Record<string, string> = { qb: 'QB', rb: 'RB', wr: 'WR', te: 'TE', flex: 'FLEX', wrrb_flex: 'WRRB_FLEX', rec_flex: 'REC_FLEX', super_flex: 'SUPER_FLEX', k: 'K', def: 'DEF', dl: 'DL', lb: 'LB', db: 'DB', idp_flex: 'IDP_FLEX', bn: 'BN' };
+  const slots = Object.entries(names).flatMap(([k, slot]) => Array<string>(s[`slots_${k}`] ?? 0).fill(slot));
+  if (/2qb/.test(kind) && !slots.includes('SUPER_FLEX') && slots.filter((x) => x === 'QB').length < 2) slots.push('SUPER_FLEX');
+  return {
+    id: `draft-${d.draft_id}`, name: d.metadata?.name || 'Sleeper draft', season: Number(d.season), teams: s.teams || 12, type: /dynasty/.test(kind) ? 'dynasty' : 'redraft', bestBall: false,
+    slots, scoring: preset(/half/.test(kind) ? 0.5 : /std/.test(kind) ? 0 : 1), rosters: [], draftRounds: s.rounds || 15,
+  };
 }

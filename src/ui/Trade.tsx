@@ -5,13 +5,15 @@ import type { Odds } from '../lib/season';
 import { meta } from '../lib/data';
 import type { Team } from '../lib/league';
 import { asset, clearTrade, genericPicks, horizon, iGet, iGive, league, odds, partnerId, reports, seasonOf, setHorizon, sub, values, week, type AssetView } from '../state';
+import { FinderPage } from './Finder';
 import { HistoryPage } from './History';
 import { MarketPage } from './Market';
+import { ThreePage } from './Three';
 import { LONG } from './names';
 import { cx, fmt, Name, one, pct, Pick, Pos, Sections, Segmented, Sheet, signed } from './bits';
 
 export function TradePage() {
-  return <><Sections tab="trade" items={[['calc', 'Calculator'], ['market', 'Buy and sell'], ['history', 'History']]} />{sub.value === 'market' ? <MarketPage /> : sub.value === 'history' ? <HistoryPage /> : <Calculator />}</>;
+  return <><Sections tab="trade" items={[['calc', 'Calculator'], ['finder', 'Trade finder'], ['three', 'Three teams'], ['market', 'Buy and sell'], ['history', 'History']]} />{sub.value === 'finder' ? <FinderPage /> : sub.value === 'three' ? <ThreePage /> : sub.value === 'market' ? <MarketPage /> : sub.value === 'history' ? <HistoryPage /> : <Calculator />}</>;
 }
 
 function Calculator() {

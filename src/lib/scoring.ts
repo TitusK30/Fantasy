@@ -71,6 +71,14 @@ export function compile(scoring: Scoring): Rule {
   return (s, pos) => { let t = 0; for (const [r, w] of rules) t += r(s, pos) * w; return t; };
 }
 
+/** The same rules over season totals. Single-game bonuses use the counts of games that earned them. */
+export function compileSeason(scoring: Scoring): Rule {
+  const single = /^bonus_(pass_yd|pass_cmp|rush_yd|rush_att|rec_yd|rush_rec_yd)_/;
+  const rest = compile(Object.fromEntries(Object.entries(scoring).filter(([k]) => !single.test(k))));
+  const counted = Object.entries(scoring).filter(([k, v]) => v && single.test(k));
+  return (s, pos) => counted.reduce((t, [k, w]) => t + s(k) * w, rest(s, pos));
+}
+
 const BASE: Scoring = {
   pass_yd: 0.04, pass_td: 4, pass_int: -1, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum_lost: -2, fum_rec_td: 6, st_td: 6,
   fgm_0_19: 3, fgm_20_29: 3, fgm_30_39: 3, fgm_40_49: 4, fgm_50p: 5, fgmiss: -1, xpm: 1, xpmiss: -1,

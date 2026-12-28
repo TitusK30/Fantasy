@@ -23,7 +23,11 @@ export const loadPlays = (s: number) => load<Plays>(`plays-${s}`);
 /** Weekly market prices, [1QB, superflex] per id, lined up with `weeks`. 0 means unpriced. */
 export interface History { weeks: string[]; players: Record<string, [number[], number[]]>; picks: Record<string, [number[], number[]]> }
 export interface Prospect { id: string; n: string; p: string; school: string; year: number; h: number; w: number; gp: number; s: Record<string, number>; score: number; pick: number }
+export interface Careers { players: StatPlayer[]; cols: { player: number[]; season: number[]; team: string[]; games: number[] } & Record<string, number[] | string[]>; missed: Record<string, [season: number, from: number, to: number, games: number, why: string][]>; missedSeasons: number[] }
+export const loadCareers = () => load<Careers>('careers');
 export const loadHistory = () => load<History>('history');
+export interface Headline { t: string; d: string; u: string; at: number }
+export const loadNews = () => load<{ items: Headline[] }>('news');
 export const loadProspects = () => load<{ year: number; players: Prospect[] }>('prospects');
 
 export const meta = signal<Meta | null>(null);

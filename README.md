@@ -8,6 +8,8 @@ A phone-first web app for Sleeper leagues of any format: trade calculator, team 
 - **Leagues** (`src/lib/sleeper.ts`): the browser reads leagues straight from Sleeper's public API.
 - **Values** (`src/lib/values.ts`): scores two seasons of games under the league's own rules, finds replacement level for its lineup slots, and adjusts market prices to match.
 - **This week** (`src/lib/week.ts`): projections, live scores and lineup advice. **Season odds** (`src/lib/season.ts`): simulations. **Waivers, buy/sell, timeline** (`src/lib/advice.ts`). **Trade history** (`src/lib/tradehistory.ts`).
+- **Trade finder and three-team trades** (`src/lib/tradefinder.ts`), **draft room and mock drafts** (`src/lib/draft.ts`), **player pages** (`src/lib/career.ts`, fed by `scripts/careers.mjs`).
+- **Ask** (`src/lib/gemini.ts`, `src/ui/agent.ts`): each person pastes their own free Gemini key in the app. It is kept in that browser's storage and sent only to Google, so there is no key in this repo or in the published site; never add one. Gemini can only read the app's data. Free keys often have no Google Search, so it falls back to opening news pages and to the ESPN headlines from `scripts/news.mjs`.
 - **Once a year**: `node scripts/fit.mjs` refreshes expected points and aging curves; `docs/fit_prospects.py` refits the college prospect model.
 - **Grades and trades** (`src/lib/analysis.ts`), **lineups** (`src/lib/lineup.ts`), **scoring rules** (`src/lib/scoring.ts`), **stats explorer** (`src/lib/explore.ts`).
 
@@ -22,4 +24,4 @@ npm test
 
 ## Data credits
 
-[nflverse](https://nflverse.nflverse.com), [DynastyProcess](https://dynastyprocess.com), [cfbfastR](https://github.com/sportsdataverse/cfbfastR-data) (CC BY 4.0), [Values by Dynasty Dealer](https://www.dynastydealer.com) and [Sleeper](https://docs.sleeper.com). Sleeper's API is free for non-commercial use only. Dynasty Dealer requires a visible link wherever its values appear. KeepTradeCut does not allow its values in other tools, so they are not used.
+[nflverse](https://nflverse.nflverse.com), [DynastyProcess](https://dynastyprocess.com), [cfbfastR](https://github.com/sportsdataverse/cfbfastR-data) (CC BY 4.0), [Values by Dynasty Dealer](https://www.dynastydealer.com) [ESPN](https://www.espn.com/nfl/) headlines (shown unedited, linked to the article) and [Sleeper](https://docs.sleeper.com). Sleeper's API is free for non-commercial use only. Dynasty Dealer requires a visible link wherever its values appear. KeepTradeCut does not allow its values in other tools, so they are not used.
