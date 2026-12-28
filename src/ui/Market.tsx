@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'preact/hooks';
 import { signals } from '../lib/advice';
 import { loadHistory } from '../lib/data';
-import { clearTrade, go, iGet, iGive, league, partnerId, values } from '../state';
-import { fmt, Name, Pos, Segmented } from './bits';
+import { clearTrade, go, iGet, iGive, league, openPlayer, partnerId, values } from '../state';
+import { Card, fmt, Fold, Hero, join, More, Row, Segmented, signed } from './bits';
+import { Icon } from './icons';
 import { useLoad } from './load';
 
 export function MarketPage() {
   const l = league.value; const v = values.value;
-  const [kind, setKind] = useState<'buy' | 'sell'>('buy'); const [mine, setMine] = useState(true);
+  const [kind, setKind] = useState<'buy' | 'sell'>('buy'); const [mine, setMine] = useState(true); const [open, setOpen] = useState('');
   const h = useLoad(loadHistory, 'history');
   const all = useMemo(() => signals(v, h.data, l.type !== 'redraft'), [v, h.data, l.type]);
   const owner = useMemo(() => new Map(l.rosters.flatMap((t) => t.players.map((p) => [p, t] as const))), [l]);
@@ -16,17 +17,16 @@ export function MarketPage() {
   const offer = (id: string) => { clearTrade(); const t = owner.get(id); if (kind === 'buy') { if (hasTeam && t) partnerId.value = t.id; iGet.value = [id]; } else iGive.value = [id]; go('trade'); };
   return (
     <>
-      <h1>{kind === 'buy' ? 'Buy low' : 'Sell high'}</h1>
-      <Segmented label="Kind" value={kind} onChange={setKind} options={[['buy', 'Buy low'], ['sell', 'Sell high']]} />
+      <Hero title="Buy and sell" back="trade" info={<><p><b>Buy low:</b> players getting plenty of targets, carries or throws, but scoring less than that usually brings.</p><p><b>Sell high:</b> players scoring more than their usage usually brings.</p><p>The number is how far their scoring sits from their usage, in points a game over the last six games.</p><p>Last season, sell-high players dropped about 3 points a game over the next five. Buy-low players rose by about 1, so treat buys as softer calls.</p></>}>
+        <Segmented label="Kind" value={kind} onChange={(k) => { setKind(k); setOpen(''); }} options={[['buy', 'Buy low'], ['sell', 'Sell high']]} />
+      </Hero>
       {kind === 'sell' && hasTeam && <Segmented label="Whose" value={mine ? 'mine' : 'all'} onChange={(x) => setMine(x === 'mine')} options={[['mine', 'My team'], ['all', 'Whole league']]} />}
-      <section class="card">
-        {list.map((s) => { const t = owner.get(s.v.id); return (
-          <div key={s.v.id} class="item"><div class="row"><Pos p={s.v.pos} /><span class="grow"><Name id={s.v.id}>{s.v.player.n}</Name><small> {[s.v.player.t, l.rosters.length ? t?.name ?? 'Available' : ''].filter(Boolean).join(', ')}</small></span><b class="val">{fmt(s.v.value)}</b></div>
-            <div class="why">{s.reasons.map((r) => <span key={r}>{r}</span>)}</div>
-            {(kind === 'buy' ? !hasTeam || t : !hasTeam || t?.id === l.myTeam) && <button class="btn" onClick={() => offer(s.v.id)}>{kind === 'buy' ? 'Build an offer' : 'Shop in a trade'}</button>}</div>); })}
-        {!list.length && <p>{kind === 'sell' && hasTeam && mine ? 'Nobody on your team is running well ahead of his usage.'.replace('his', 'their') : 'No strong calls right now.'}</p>}
-      </section>
-      <p class="note">Usage value is what an average player would score from the same targets, carries and throws over the last six games. In last season’s games, players this far above their usage dropped about 3 points a game over the next five. Players below it rose by about 1, so treat buys as softer calls.</p>
+      <Card flush key={`${kind}${mine}`}>
+        <More items={list} first={10}>{(s) => { const t = owner.get(s.v.id); const on = open === s.v.id; return <div key={s.v.id} class="prow-group">
+          <Row id={s.v.id} pos={s.v.pos} name={s.v.player.n} inj={s.v.player.inj} meta={join(s.v.player.t, l.rosters.length > 0 && (t?.id === l.myTeam ? 'You' : t?.name ?? 'Available'))} big={signed(s.pts - s.exp)} small={`Value ${fmt(s.v.value)}`} tone={kind === 'buy' ? 'bad' : 'good'} expanded={on} onClick={() => setOpen(on ? '' : s.v.id)} end={<span class={`chev${on ? ' up-side' : ''}`}><Icon n="down" size={18} /></span>} />
+          <Fold open={on}><div class="fold-in"><ul>{s.reasons.map((r) => <li key={r}>{r}</li>)}</ul><div class="btns">{(kind === 'buy' ? !hasTeam || t : !hasTeam || t?.id === l.myTeam) && <button class="btn small primary" onClick={() => offer(s.v.id)}>{kind === 'buy' ? 'Build an offer' : 'Shop them'}</button>}<button class="btn small" onClick={() => { openPlayer.value = s.v.id; }}>Player</button></div></div></Fold></div>; }}</More>
+        {!list.length && <p class="blank">{kind === 'sell' && hasTeam && mine ? 'Nobody on your team is scoring well above their usage.' : 'No strong calls right now.'}</p>}
+      </Card>
     </>
   );
 }

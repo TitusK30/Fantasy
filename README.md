@@ -13,6 +13,12 @@ A phone-first web app for Sleeper leagues of any format: trade calculator, team 
 - **Once a year**: `node scripts/fit.mjs` refreshes expected points and aging curves; `docs/fit_prospects.py` refits the college prospect model.
 - **Grades and trades** (`src/lib/analysis.ts`), **lineups** (`src/lib/lineup.ts`), **scoring rules** (`src/lib/scoring.ts`), **stats explorer** (`src/lib/explore.ts`).
 
+## Screens
+
+- **Frame** (`src/main.tsx`, `src/style.css`): a green field header, five tabs, and calm cards below. Tools inside a tab open from its icon row and have a back button.
+- **Shared pieces** (`src/ui/bits.tsx`): start every page with `Hero`, put small print in its `info`, use `Card`, `Row` (players and picks), `More` (long lists), `Sheet` (pop-ups) and `Segmented`. Icons are in `src/ui/icons.tsx`.
+- Player and team pictures load from Sleeper and fall back to initials.
+
 ## Development
 
 ```

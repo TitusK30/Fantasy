@@ -2,7 +2,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { waivers } from '../lib/advice';
 import { trending } from '../lib/sleeper';
 import { league, reports, values, week, weekly } from '../state';
-import { fmt, Name, one, Pos, Segmented, signed } from './bits';
+import { Card, Hero, join, More, one, PosFilter, Row, Segmented, signed } from './bits';
 import { useLoad } from './load';
 import { NeedTeam } from './Need';
 
@@ -12,24 +12,22 @@ export function WaiversPage() {
   const hot = useLoad(trending, 'trending');
   const w = week.value;
   const { claims, open } = useMemo(() => (me && report ? waivers(l, me, report, v, w ? weekly(l, w) : () => undefined, new Map((hot.data ?? []).map((x) => [x.player_id, x.count]))) : { claims: [], open: 0 }), [l, v, me, report, hot.data, w]);
-  if (!me || !report) return <NeedTeam title="Waiver finder" />;
+  if (!me || !report) return <NeedTeam title="Waivers" back="team" />;
   const thisWeek = mode === 'week' && !!w;
-  const shown = claims.filter((c) => !pos || c.v.eligible.includes(pos)).sort((a, b) => (thisWeek ? b.weekGain - a.weekGain || b.weekPts - a.weekPts : b.score - a.score)).slice(0, 25);
+  const shown = claims.filter((c) => !pos || c.v.eligible.includes(pos)).sort((a, b) => (thisWeek ? b.weekGain - a.weekGain || b.weekPts - a.weekPts : b.score - a.score)).slice(0, 40);
   const weak = [...report.positions].filter((p) => p.z < -0.4).sort((a, b) => a.z - b.z).map((p) => p.pos);
-  const why = (c: (typeof claims)[number]) => [weak.includes(c.v.pos) && `${c.v.pos} is a weak spot for you`, c.adds > 0 && `${c.adds.toLocaleString('en-US')} adds on Sleeper today`, c.v.player.inj].filter(Boolean).join(', ');
+  const drop = open > 0 ? `You have ${open} open ${open === 1 ? 'spot' : 'spots'}` : claims[0]?.drop ? `Roster full. Drop ${claims[0].drop.player.n} first` : 'Best players nobody owns';
   return (
     <>
-      <h1>Waiver finder</h1>
-      <p class="sub">{weak.length ? `Your weak spots: ${weak.join(', ')}` : 'No clear weak spots, so these are the best available'}</p>
-      {w && <Segmented label="Rank for" value={mode} onChange={setMode} options={[['season', 'Keep long term'], ['week', `Week ${w} only`]]} />}
-      <div class="chips"><button class="chip" aria-pressed={!pos} onClick={() => setPos('')}>All</button>{report.positions.map((p) => <button key={p.pos} class="chip" aria-pressed={pos === p.pos} onClick={() => setPos(p.pos)}>{p.pos}</button>)}</div>
-      <section class="card">
-        {shown.map((c) => { const gain = thisWeek ? c.weekGain : c.gain; return (
-          <div key={c.v.id} class="asset"><Pos p={c.v.pos} /><span class="grow"><Name id={c.v.id}>{c.v.player.n}</Name><small>{[c.v.player.t, `${one(thisWeek ? c.weekPts : c.v.form.proj)} ${thisWeek ? 'this week' : 'pts/g'}`, `value ${fmt(c.v.value)}`].join(', ')}</small>{why(c) && <small>{why(c)}</small>}</span>
-            <span class="gain">{gain > 0.05 ? <><b class="good">{signed(gain)}</b><small>to lineup</small></> : <small>Depth</small>}</span></div>); })}
-        {!shown.length && <p>Nobody useful is available at {pos || 'any position'}.</p>}
-      </section>
-      <p class="note">{open > 0 ? `You have ${open} open ${open === 1 ? 'spot' : 'spots'}.` : claims[0]?.drop ? `Your roster is full. ${claims[0].drop.player.n} is your least valuable bench player.` : ''} Add counts come from <a href="https://sleeper.com" target="_blank" rel="noopener">Sleeper</a>.</p>
+      <Hero title="Waivers" back="team" sub={drop} info={<><p>The number on the right is how many points a game the player adds to your best lineup. <b>Depth</b> means they’d sit on your bench.</p><p><b>Need</b> marks a position where you’re weaker than your league{weak.length ? `: ${weak.join(', ')}` : ''}.</p><p>Add counts are today’s, from <a href="https://sleeper.com" target="_blank" rel="noopener">Sleeper</a>.</p></>}>
+        {w && <Segmented label="Rank for" value={mode} onChange={setMode} options={[['season', 'To keep'], ['week', `Week ${w} only`]]} />}
+      </Hero>
+      <PosFilter value={pos} options={report.positions.map((p) => p.pos)} onChange={setPos} />
+      <Card flush key={`${mode}${pos}`}>
+        <More items={shown} first={12}>{(c) => { const gain = thisWeek ? c.weekGain : c.gain; return <Row key={c.v.id} id={c.v.id} pos={c.v.pos} name={c.v.player.n} inj={c.v.player.inj} tag={weak.includes(c.v.pos) ? 'Need' : undefined}
+          meta={join(c.v.player.t, `${one(thisWeek ? c.weekPts : c.v.form.proj)} pts`, c.adds > 0 && `${c.adds >= 1000 ? `${Math.round(c.adds / 1000)}K` : c.adds} adds`)} big={gain > 0.05 ? signed(gain) : undefined} tone="good" small={gain > 0.05 ? 'a game' : 'Depth'} />; }}</More>
+        {!shown.length && <p class="blank">Nobody useful is available{pos && ` at ${pos}`}.</p>}
+      </Card>
     </>
   );
 }

@@ -8,7 +8,8 @@ import { SLOT_NAMES } from '../lib/lineup';
 import { draftId, draftLeague, draftState, leagueDrafts, type Draft, type DraftPick } from '../lib/sleeper';
 import type { LeagueValues } from '../lib/values';
 import { evaluate, league, reports, user, values } from '../state';
-import { cx, fmt, Name, one, Pick, Pos, Segmented } from './bits';
+import { Card, cx, fmt, Hero, Info, join, More, one, Oops, Pick, PosFilter, Row, Search, Segmented, Sheet, Skeleton, Switch } from './bits';
+import { Icon } from './icons';
 import { useLoad } from './load';
 
 const when = (t: number) => new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -21,9 +22,9 @@ const rookieYear = () => meta.value!.season + 1;
 /* ---------- the board both kinds of draft share ---------- */
 interface BoardProps {
   order: Order; made: (Entry | undefined)[]; owner: (i: number) => number; me: number | null; name: (key: number) => string; pool: Entry[]; ctx: Omit<Ctx, 'round' | 'rounds'>; base: Entry[];
-  onPick?: (id: string) => void; status?: ComponentChildren; auction?: { money: number; buys: number };
+  onPick?: (id: string) => void; status?: ComponentChildren; hero: { title: string; right?: ComponentChildren; info?: ComponentChildren; sub?: ComponentChildren }; auction?: { money: number; buys: number };
 }
-export function Board({ order, made, owner, me, name, pool, ctx, base, onPick, status, auction }: BoardProps) {
+export function Board({ order, made, owner, me, name, pool, ctx, base, onPick, status, hero, auction }: BoardProps) {
   const [tab, setTab] = useState<'left' | 'team' | 'picks'>('left'); const [pos, setPos] = useState(''); const [q, setQ] = useState('');
   const total = maxPicks(order); let now = 0; while (now < total && made[now]) now++;
   const done = now >= total; const mine: number[] = []; for (let i = now; i < total; i++) if (!made[i] && owner(i) === me) mine.push(i);
@@ -36,35 +37,37 @@ export function Board({ order, made, owner, me, name, pool, ctx, base, onPick, s
   const tips = useMemo(() => (me === null || next === undefined || auction ? [] : suggest(likely, roster, { ...ctx, round, rounds: order.rounds }, gap, mine.length)), [likely, me, next, gap, ctx.kind]);
   const cost = auction ? auctionPrices(pool, auction.money, auction.buys) : null;
   const positions = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'].filter((p) => pool.some((e) => e.pos === p)); const best = [...pool].sort((a, b) => b.value - a.value || b.pts - a.pts);
-  const row = (e: Entry, end: ComponentChildren, sub: string) => <div key={e.id} class="asset"><Pos p={e.pos} /><span class="grow">{e.prospect || !values.value.byId.has(e.id) ? <b>{e.name}</b> : <Name id={e.id}>{e.name}</Name>}<small>{sub}</small></span>{end}</div>;
-  const about = (e: Entry) => [e.team, e.pts > 0 && `${one(e.pts)} pts/g`, e.note].filter(Boolean).join(', ');
+  const about = (e: Entry) => join(e.team, e.pts > 0 && `${one(e.pts)} pts`, e.note);
+  const row = (e: Entry, big: ComponentChildren, meta: string, end?: ComponentChildren, small?: string) => <Row key={e.id} id={e.id} pos={e.pos} name={e.name} meta={meta} big={big} small={small} end={end} />;
+  const draft = (id: string, first = false) => <button class={cx('btn small', first && 'primary')} onClick={() => onPick!(id)}>Draft</button>;
+  const mineNow = next === now && !done; const spots = ctx.kind !== 'rookie' ? openSpots(roster, ctx.slots) : [];
   return (
     <>
-      {!done && !auction && <section class={cx('card clock', next === now && 'mine')} aria-live="polite">
-        <p class="big">{me === null ? `Pick ${pickLabel(now, order.teams)}` : next === now ? 'You’re on the clock' : next === undefined ? 'You have no picks left' : `${wait} ${wait === 1 ? 'pick' : 'picks'} until yours`}</p>
-        <span>{next === now ? `Pick ${pickLabel(now, order.teams)}` : `${pickLabel(now, order.teams)}: ${name(owner(now))}`}{next !== undefined && next !== now ? `. Your next is ${pickLabel(next, order.teams)}.` : ''}</span></section>}
+      <Hero {...hero} back="players">
+        {!done && !auction && <div class={cx('clock', mineNow && 'now')} aria-live="polite">
+          <b>{me === null ? `Pick ${pickLabel(now, order.teams)}` : mineNow ? 'You’re on the clock' : next === undefined ? 'You have no picks left' : `${wait} ${wait === 1 ? 'pick' : 'picks'} until yours`}</b>
+          <span>{mineNow ? `Pick ${pickLabel(now, order.teams)}` : `${name(owner(now))} at ${pickLabel(now, order.teams)}`}{next !== undefined && next !== now ? `, you at ${pickLabel(next, order.teams)}` : ''}</span></div>}
+      </Hero>
       {status}
-      {tips.length > 0 && <section class="card"><h2>{next === now ? 'Best picks now' : 'Who to hope for next'}</h2>
-        {tips.map((t, i) => <div key={t.entry.id} class="item"><div class="row"><Pos p={t.entry.pos} /><span class="grow">{t.entry.prospect ? <b>{t.entry.name}</b> : <Name id={t.entry.id}>{t.entry.name}</Name>}<small> {t.entry.team}</small></span>{onPick && next === now ? <button class={cx('btn', i === 0 && 'primary')} onClick={() => onPick(t.entry.id)}>Draft</button> : <b class="val">{fmt(t.entry.value)}</b>}</div>{t.reasons.length > 0 && <div class="why">{t.reasons.slice(0, 2).map((r) => <span key={r}>{r}</span>)}</div>}</div>)}
-      </section>}
+      {tips.length > 0 && <Card flush title={mineNow ? 'Best picks now' : 'Hope for one of these'}>
+        {tips.map((t, i) => <div key={t.entry.id}>{row(t.entry, onPick && mineNow ? undefined : fmt(t.entry.value), about(t.entry), onPick && mineNow ? draft(t.entry.id, i === 0) : undefined)}{t.reasons.length > 0 && <p class="why">{t.reasons[0]}</p>}</div>)}</Card>}
       <Segmented label="Show" value={tab} onChange={setTab} options={[['left', 'Available'], ['team', 'My team'], ['picks', 'Picks']]} />
-      {tab === 'left' && <><input class="search" type="search" placeholder="Search available players" aria-label="Search available players" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
-        <div class="chips"><button class="chip" aria-pressed={!pos} onClick={() => setPos('')}>All</button>{positions.map((p) => <button key={p} class="chip" aria-pressed={pos === p} onClick={() => setPos(p)}>{p}</button>)}</div>
-        <section class="card flush">{best.filter((e) => (!pos || e.eligible.includes(pos)) && e.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 60).map((e) => row(e, onPick && next === now ? <button class="btn" onClick={() => onPick(e.id)}>Draft</button> : <b class="val">{cost ? `$${cost.get(e.id) ?? 1}` : fmt(e.value)}</b>, about(e)))}</section></>}
-      {tab === 'team' && (me === null ? <section class="card"><p>Choose your spot to see your team.</p></section> : <><section class="card flush">{myPicks.map((e) => row(e, <b class="val">{fmt(e.value)}</b>, about(e)))}{!myPicks.length && <p class="pad">No picks yet.</p>}</section>
-        {ctx.kind !== 'rookie' && openSpots(roster, ctx.slots).length > 0 && <p class="note">Still to fill: {openSpots(roster, ctx.slots).map((s) => SLOT_NAMES[s] ?? s).join(', ')}</p>}</>)}
-      {tab === 'picks' && <section class="card flush">{made.map((e, i) => [e, i] as const).filter((x) => x[0]).reverse().slice(0, 120).map(([e, i]) => row(e!, <small>{auction ? '' : pickLabel(i, order.teams)}</small>, name(owner(i))))}{!made.some(Boolean) && <p class="pad">No picks yet.</p>}</section>}
+      {tab === 'left' && <><Search value={q} onChange={setQ} placeholder="Search available players" /><PosFilter value={pos} options={positions} onChange={setPos} />
+        <Card flush key={pos}><More items={best.filter((e) => (!pos || e.eligible.includes(pos)) && e.name.toLowerCase().includes(q.trim().toLowerCase()))} first={15}>{(e) => row(e, onPick && mineNow ? undefined : cost ? `$${cost.get(e.id) ?? 1}` : fmt(e.value), about(e), onPick && mineNow ? draft(e.id) : undefined)}</More></Card></>}
+      {tab === 'team' && (me === null ? <Card><p class="hint">Choose your spot to see your team.</p></Card> : <Card flush>{myPicks.map((e) => row(e, fmt(e.value), about(e)))}{!myPicks.length && <p class="blank">No picks yet.</p>}{spots.length > 0 && <p class="blank">Still to fill: {spots.map((s) => SLOT_NAMES[s] ?? s).join(', ')}</p>}</Card>)}
+      {tab === 'picks' && <Card flush><More items={made.map((e, i) => [e, i] as const).filter((x) => x[0]).reverse()} first={20}>{([e, i]) => row(e!, auction ? '' : pickLabel(i, order.teams), name(owner(i)))}</More>{!made.some(Boolean) && <p class="blank">No picks yet.</p>}</Card>}
     </>
   );
 }
 const Results = ({ keys, rosters, slots, kind, me, name }: { keys: number[]; rosters: Entry[][]; slots: string[]; kind: Kind; me: number | null; name: (k: number) => string }) => (
-  <section class="card"><h2>How it went</h2><div class="scroll"><table><thead><tr><th>Team</th><th class="n">Value drafted</th>{kind !== 'rookie' && <th class="n">Starters</th>}</tr></thead><tbody>{gradeDraft(rosters, slots, kind).sort((a, b) => a.rank - b.rank).map((g) => <tr key={g.slot} class={cx(keys[g.slot] === me && 'me')}><td>{g.rank}. {name(keys[g.slot])}</td><td class="n">{fmt(g.value)}</td>{kind !== 'rookie' && <td class="n">{one(g.points)}</td>}</tr>)}</tbody></table></div><p class="note">By today’s values{kind !== 'rookie' ? '. Starters is projected points a game' : ''}.</p></section>);
+  <Card flush title="How it went" end={<Info title="How it went"><p>{kind === 'rookie' ? 'The number is the total value each team drafted, by today’s values.' : 'Teams are ranked by the points their best lineup would average each game. Total value uses today’s values.'}</p></Info>}>
+    <More items={gradeDraft(rosters, slots, kind).sort((a, b) => a.rank - b.rank)} first={5}>{(g) => <div key={g.slot} class={cx('line', keys[g.slot] === me && 'mine')}><span class="lead">{g.rank}</span><span class="grow"><b>{name(keys[g.slot])}</b>{kind !== 'rookie' && <small>{fmt(g.value)} total value</small>}</span><span class="num"><b>{kind === 'rookie' ? fmt(g.value) : one(g.points)}</b>{kind !== 'rookie' && <small>pts a game</small>}</span></div>}</More></Card>);
 
 /* ---------- a live Sleeper draft ---------- */
 const linked = signal<string | null>(null);
 const LIVE = 5000;
 export function DraftRoom() {
-  const l = league.value; const [text, setText] = useState(''); const [bad, setBad] = useState(''); const [spot, setSpot] = useState('');
+  const l = league.value; const [text, setText] = useState(''); const [bad, setBad] = useState(''); const [spot, setSpot] = useState(''); const [choosing, setChoosing] = useState(false);
   const found = useLoad(l.rosters.length ? () => leagueDrafts(l.id) : null, `drafts-${l.id}`);
   const list = [...(found.data ?? [])].sort((a, b) => Number(a.status === 'complete') - Number(b.status === 'complete') || Number(b.season) - Number(a.season));
   const id = linked.value ?? list[0]?.draft_id ?? null;
@@ -83,25 +86,25 @@ export function DraftRoom() {
     void pull(); document.addEventListener('visibilitychange', back);
     return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
   }, [id]);
-  const follow = () => { const d = draftId(text); setBad(d ? '' : 'That doesn’t look like a Sleeper draft link.'); if (d) { linked.value = d; setText(''); setSpot(''); } };
+  const follow = () => { const d = draftId(text); setBad(d ? '' : 'That doesn’t look like a Sleeper draft link.'); if (d) { linked.value = d; setText(''); setSpot(''); setChoosing(false); } };
   const s = state?.id === id ? state : null;
+  const label = (d: Draft) => `${d.season} ${d.settings.player_type === 1 ? 'rookie draft' : 'draft'}`; const lone = !id && !error && !found.error;
+  const change = <button class="pill" onClick={() => setChoosing(true)}>Change<Icon n="down" size={16} /></button>;
+  const paste = <form class="row" onSubmit={(e) => { e.preventDefault(); follow(); }}><input class="grow" value={text} placeholder="Paste a Sleeper draft link" aria-label="Sleeper draft link" onInput={(e) => setText(e.currentTarget.value)} /><button class="btn primary" disabled={!text.trim()}>Follow</button></form>;
   return (
     <>
-      <h1>Draft room</h1>
-      <p class="sub">Follows a Sleeper draft as it happens</p>
-      <section class="card">
-        {list.length > 0 && <Pick label="Draft" value={linked.value && !list.some((d) => d.draft_id === linked.value) ? '' : id ?? ''} onChange={(x) => { linked.value = x || null; setSpot(''); }} options={[...(linked.value && !list.some((d) => d.draft_id === linked.value) ? [['', 'From your link'] as [string, string]] : []), ...list.map((d) => [d.draft_id, `${d.season} ${d.settings.player_type === 1 ? 'rookie draft' : 'draft'}${d.status === 'complete' ? ', finished' : d.status === 'drafting' ? ', live now' : ''}`] as [string, string])]} />}
-        <form class="row" onSubmit={(e) => { e.preventDefault(); follow(); }}><input class="grow" value={text} placeholder="Paste a Sleeper draft link" aria-label="Sleeper draft link" onInput={(e) => setText(e.currentTarget.value)} /><button class="btn">Follow</button></form>
-        {bad && <p class="bad" role="alert">{bad}</p>}
-        {!list.length && !id && <p class="note">{found.data || !l.rosters.length ? 'This league has no draft on Sleeper yet. A link to any Sleeper draft works too, including Sleeper mock drafts.' : 'Looking for this league’s drafts…'}</p>}
-      </section>
-      {(error || found.error) && <p class="error" role="alert">{error || found.error}</p>}
-      {id && !s && !error && <p role="status">Loading the draft…</p>}
-      {s && <Live key={s.id} l={l} s={s} spot={spot} setSpot={setSpot} />}
+      {!s && <Hero title="Draft room" back="players" sub="Follow a Sleeper draft as it happens" right={id ? change : undefined} />}
+      {(error || found.error) && <Oops>{error || found.error}</Oops>}
+      {lone && (found.data || !l.rosters.length ? <Card title="Follow a draft"><p class="hint">This league has no draft on Sleeper yet. Any Sleeper draft link works, including mock drafts.</p>{paste}{bad && <p class="bad" role="alert">{bad}</p>}</Card> : <Card flush><Skeleton label="Looking for drafts" /></Card>)}
+      {id && !s && !error && <Card flush><Skeleton label="Loading the draft" /></Card>}
+      {s && <Live key={s.id} l={l} s={s} spot={spot} setSpot={setSpot} right={change} title={list.some((d) => d.draft_id === id) ? label(s.draft) : 'Your link'} />}
+      {choosing && <Sheet fit title="Which draft?" onClose={() => setChoosing(false)}>
+        {list.length > 0 && <div class="list">{list.map((d) => <button key={d.draft_id} class="line" aria-pressed={d.draft_id === id} onClick={() => { linked.value = d.draft_id; setSpot(''); setChoosing(false); }}><span class="grow"><b>{label(d)}</b><small>{d.status === 'complete' ? 'Finished' : d.status === 'drafting' ? 'Live now' : d.start_time ? when(d.start_time) : 'Not scheduled'}</small></span>{d.draft_id === id && <Icon n="check" />}</button>)}</div>}
+        {paste}{bad && <p class="bad" role="alert">{bad}</p>}</Sheet>}
     </>
   );
 }
-function Live({ l: active, s, spot, setSpot }: { l: League; s: { draft: Draft; picks: DraftPick[]; traded: { season: string; round: number; roster_id: number; owner_id: number }[] }; spot: string; setSpot: (x: string) => void }) {
+function Live({ l: active, s, spot, setSpot, right, title }: { right: ComponentChildren; title: string; l: League; s: { draft: Draft; picks: DraftPick[]; traded: { season: string; round: number; roster_id: number; owner_id: number }[] }; spot: string; setSpot: (x: string) => void }) {
   const d = s.draft; const own = d.league_id === active.id;
   const l = useMemo(() => (own ? active : draftLeague(d)), [own, active, d.draft_id]);
   const { v, r } = evaluate(l); const teams = d.settings.teams || l.teams; const rounds = d.settings.rounds || l.draftRounds;
@@ -128,16 +131,13 @@ function Live({ l: active, s, spot, setSpot }: { l: League; s: { draft: Draft; p
   const need = Object.fromEntries((r.find((x) => x.team.id === me)?.positions ?? []).map((p) => [p.pos, -p.z]));
   const keys = Array.from({ length: teams }, (_, i) => keyOf(i));
   const spent = s.picks.reduce((t, p) => t + Number(p.metadata?.amount ?? 0), 0);
-  if (d.status === 'complete') return <><Results keys={keys} rosters={keys.map((k) => made.filter((e, i): e is Entry => !!e && ownerAt(i) === k))} slots={l.slots} kind={kind} me={me} name={name} /><Board order={{ ...order, rounds: Math.min(rounds, Math.ceil(made.length / teams) || rounds) }} made={made} owner={ownerAt} me={me} name={name} pool={pool} ctx={{ slots: l.slots, kind, need }} base={base} /></>;
-  return (
-    <>
-      {d.status === 'pre_draft' && <section class="card"><p>{d.start_time ? <>Starts <b>{when(d.start_time)}</b>.</> : 'Not scheduled yet.'} {d.draft_order || map ? '' : 'The order isn’t set, so picks below assume the listed spots.'}</p></section>}
-      {d.status === 'paused' && <section class="card"><p>The draft is paused.</p></section>}
-      {(!own || me === null) && <Pick label="Your draft spot" value={spot || String(slotMine ?? '')} onChange={setSpot} options={[['', 'Choose'], ...keys.map((_, i) => [String(i + 1), `Spot ${i + 1}`] as [string, string])]} />}
-      <Board order={order} made={made} owner={ownerAt} me={me} name={name} pool={pool} ctx={{ slots: l.slots, kind, need }} base={base} auction={auction ? { money: Math.max(0, teams * (d.settings.budget || 200) - spent), buys: maxPicks(order) - s.picks.length } : undefined} />
-      <p class="note">{auction ? 'Dollar figures split the money still in the room by each player’s value. ' : ''}{own ? `Values are for ${l.name}.` : 'Values use the slots and scoring set on this draft.'} {rookies && pool[0]?.prospect ? 'This rookie class has no market prices yet, so names are ranked from college production. ' : ''}Sleeper is checked every few seconds while the draft is live.</p>
-    </>
-  );
+  const finished = d.status === 'complete';
+  const info = <><p>{own ? `Values are for ${l.name}.` : 'Values use the slots and scoring set on this draft.'} Sleeper is checked every few seconds while the draft is live.</p>{auction && <p>Dollar figures split the money still in the room by each player’s value.</p>}{rookies && pool[0]?.prospect && <p>This rookie class has no market prices yet, so names are ranked from college production.</p>}</>;
+  const status = finished ? <Results keys={keys} rosters={keys.map((k) => made.filter((e, i): e is Entry => !!e && ownerAt(i) === k))} slots={l.slots} kind={kind} me={me} name={name} /> : <>
+    {d.status === 'pre_draft' && !(d.draft_order || map) && <p class="warn">The order isn’t set yet, so picks assume the listed spots.</p>}
+    {(!own || me === null) && <Card><Pick label="Your draft spot" value={spot || String(slotMine ?? '')} onChange={setSpot} options={[['', 'Choose'], ...keys.map((_, i) => [String(i + 1), `Spot ${i + 1}`] as [string, string])]} /></Card>}</>;
+  return <Board hero={{ title: 'Draft room', right, info, sub: `${title}, ${finished ? 'finished' : d.status === 'paused' ? 'paused' : d.status === 'pre_draft' ? (d.start_time ? when(d.start_time) : 'not scheduled yet') : 'live now'}` }} status={status} order={finished ? { ...order, rounds: Math.min(rounds, Math.ceil(made.length / teams) || rounds) } : order} made={made} owner={ownerAt} me={me} name={name} pool={pool} ctx={{ slots: l.slots, kind, need }} base={base}
+    auction={auction && !finished ? { money: Math.max(0, teams * (d.settings.budget || 200) - spent), buys: maxPicks(order) - s.picks.length } : undefined} />;
 }
 
 /* ---------- mock drafts ---------- */
@@ -148,7 +148,7 @@ const keep = (m: Mock | null) => { saved.value = m; try { localStorage.setItem(K
 
 export function MockPage() {
   const l = league.value; const pros = useLoad(loadProspects, 'prospects'); const m = saved.value;
-  if (m && m.league === l.id) return m.kind === 'rookie' && !pros.data && !pros.error ? <p role="status">Loading the rookie class…</p> : <Mocking key={m.seed} l={l} m={m} prospects={pros.data?.players ?? []} />;
+  if (m && m.league === l.id) return m.kind === 'rookie' && !pros.data && !pros.error ? <><Hero title="Mock draft" back="players" /><Card flush><Skeleton label="Loading the rookie class" /></Card></> : <Mocking key={m.seed} l={l} m={m} prospects={pros.data?.players ?? []} />;
   return <Setup l={l} />;
 }
 function Setup({ l }: { l: League }) {
@@ -160,19 +160,16 @@ function Setup({ l }: { l: League }) {
   const start = () => keep({ league: l.id, kind, order: { teams: l.teams, rounds: theRounds, type: theType, reversal: third && theType === 'snake' ? 3 : 0 }, me: real ? l.myTeam! : Number(spot) || 1 + Math.floor(Math.random() * l.teams), seed: Math.floor(Math.random() * 1e9), picks: [] });
   return (
     <>
-      <h1>Mock draft</h1>
-      <p class="sub">{l.teams - 1} computer teams and you, with {l.name}’s lineup and scoring</p>
-      <section class="card">
-        {kinds.length > 1 && <Segmented label="Kind" value={kind} onChange={(k) => { setKind(k); setRounds(''); setType(''); }} options={kinds} />}
-        {real && <p>Uses the real {Math.min(...l.rosters.flatMap((t) => t.picks.map((p) => p.season)))} pick owners, in order of current record. You draft for your own team.</p>}
+      <Hero title="Mock draft" back="players" sub={`You against ${l.teams - 1} computer teams`} info={<><p>Uses {l.name}’s lineup, scoring and today’s values{l.type === 'dynasty' ? '' : ', so it reflects this season so far'}.</p><p>{kind === 'rookie' ? 'The other teams pick by value, what their roster needs and a little chance.' : 'Everyone starts with an empty roster. The other teams pick by value, need and a little chance.'}{l.type === 'keeper' ? ' Keepers aren’t taken out first.' : ''}</p>{real && <p>Uses the real {Math.min(...l.rosters.flatMap((t) => t.picks.map((p) => p.season)))} pick owners, in order of current record. You draft for your own team.</p>}</>}>
+        {kinds.length > 1 && <Segmented label="Kind" value={kind} onChange={(k) => { setKind(k); setRounds(''); setType(''); }} options={kinds} />}</Hero>
+      <Card>
         <div class="grid">
           {!real && <Pick label="Your spot" value={spot} onChange={setSpot} options={[['0', 'Random'], ...Array.from({ length: l.teams }, (_, i) => [String(i + 1), String(i + 1)] as [string, string])]} />}
-          <Pick label="Rounds" value={theRounds} onChange={setRounds} options={Array.from({ length: kind === 'rookie' ? 6 : Math.max(full, 15) }, (_, i) => [i + 1, String(i + 1)] as [number, string])} />
-          <Pick label="Order" value={theType} onChange={setType} options={[['snake', 'Snake'], ['linear', 'Same every round']]} /></div>
-        {theType === 'snake' && theRounds > 2 && <div class="chips"><button class="chip" aria-pressed={third} onClick={() => setThird(!third)}>Third-round reversal</button></div>}
-        <button class="btn primary" onClick={start}>Start drafting</button>
-      </section>
-      <p class="note">{kind === 'rookie' ? 'The other teams pick by value, what their roster needs and a little chance. ' : 'Everyone starts with an empty roster. The other teams pick by value, need and a little chance. '}{l.type === 'keeper' ? 'Keepers aren’t taken out first. ' : ''}Values are today’s{l.type === 'dynasty' ? '' : ', so they reflect this season so far'}.</p>
+          <Pick label="Rounds" value={theRounds} onChange={setRounds} options={Array.from({ length: kind === 'rookie' ? 6 : Math.max(full, 15) }, (_, i) => [i + 1, String(i + 1)] as [number, string])} /></div>
+        <div class="field"><span>Order</span><Segmented label="Order" value={theType} onChange={setType} options={[['snake', 'Snake'], ['linear', 'Same every round']]} /></div>
+        {theType === 'snake' && theRounds > 2 && <Switch on={third} onChange={setThird}>Third-round reversal</Switch>}
+        <button class="btn primary" onClick={start}><Icon n="play" size={18} />Start drafting</button>
+      </Card>
     </>
   );
 }
@@ -206,11 +203,10 @@ function Mocking({ l, m, prospects }: { l: League; m: Mock; prospects: import('.
   const name = (k: number) => (k === me ? 'You' : real ? l.rosters.find((t) => t.id === k)?.name ?? '' : `Team ${k}`);
   return (
     <>
-      <div class="row between"><h1>Mock draft</h1><button class="btn quiet" onClick={() => keep(null)}>New mock</button></div>
-      {done && <Results keys={seats} rosters={seats.map((k) => made.filter((_, i) => owner(i) === k))} slots={l.slots} kind={kind} me={me} name={name} />}
       <Board order={order} made={made} owner={owner} me={me} name={name} pool={pool} ctx={{ slots: l.slots, kind, need: needs.get(me) }} base={start.get(me) ?? []} onPick={pick}
-        status={<div class="row wrap">{mineAt.length > 0 && <button class="btn" onClick={() => keep({ ...m, picks: m.picks.slice(0, mineAt.at(-1)) })}>Undo my last pick</button>}{!done && <button class="btn" onClick={() => keep({ ...m, picks: advance(m.picks, true) })}>Finish for me</button>}</div>} />
-      {kind === 'rookie' && all[0]?.prospect && <p class="note">The {rookieYear()} class has no market prices yet, so it’s ranked from college production and priced like the picks themselves.</p>}
+        hero={{ title: 'Mock draft', sub: done ? 'Finished' : undefined, right: <button class="pill" onClick={() => keep(null)}><Icon n="refresh" size={18} />New</button>, info: kind === 'rookie' && all[0]?.prospect ? <p>The {rookieYear()} class has no market prices yet, so it’s ranked from college production and priced like the picks themselves.</p> : undefined }}
+        status={<>{done && <Results keys={seats} rosters={seats.map((k) => made.filter((_, i) => owner(i) === k))} slots={l.slots} kind={kind} me={me} name={name} />}
+          {(mineAt.length > 0 || !done) && <div class="btns">{mineAt.length > 0 && <button class="btn" onClick={() => keep({ ...m, picks: m.picks.slice(0, mineAt.at(-1)) })}><Icon n="undo" size={20} />Undo my pick</button>}{!done && <button class="btn" onClick={() => keep({ ...m, picks: advance(m.picks, true) })}>Finish for me</button>}</div>}</>} />
     </>
   );
 }
