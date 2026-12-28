@@ -25,7 +25,7 @@ const FIRST = Number(process.argv[3] ?? 2016);
 const NFLVERSE = 'https://github.com/nflverse/nflverse-data/releases/download';
 const DP = 'https://raw.githubusercontent.com/dynastyprocess/data/master/files';
 const DP_LOCAL = process.env.DP_DIR; // local checkout, for development
-const SCHEMA = 4; // bump when the shape of season files changes
+const SCHEMA = 5; // bump when the shape of season files changes
 
 mkdirSync(OUT, { recursive: true });
 const tmp = await mkdtemp(join(tmpdir(), 'fantasy-'));
@@ -96,7 +96,7 @@ const upcoming = games.filter((g) => g.season === current && g.hs === null).map(
 // Summable weekly columns copied straight from nflverse.
 const COPY = ['completions', 'attempts', 'passing_yards', 'passing_tds', 'passing_interceptions', 'sacks_suffered', 'sack_yards_lost', 'passing_air_yards', 'passing_first_downs', 'passing_epa', 'passing_2pt_conversions', 'passing_20', 'passing_40', 'carries', 'rushing_yards', 'rushing_tds', 'rushing_first_downs', 'rushing_epa', 'rushing_2pt_conversions', 'rushing_10', 'rushing_20', 'rushing_40', 'receptions', 'targets', 'receiving_yards', 'receiving_tds', 'receiving_air_yards', 'receiving_yards_after_catch', 'receiving_first_downs', 'receiving_epa', 'receiving_2pt_conversions', 'receiving_20', 'receiving_40', 'special_teams_tds', 'fumbles_total', 'fumbles_lost_total', 'fumble_recovery_own', 'fumble_recovery_opp', 'fumble_recovery_yards_opp', 'fumble_recovery_tds', 'def_tackles_solo', 'def_tackles_with_assist', 'def_tackle_assists', 'def_tackles_for_loss', 'def_fumbles_forced', 'def_sacks', 'def_sack_yards', 'def_qb_hits', 'def_interceptions', 'def_interception_yards', 'def_pass_defended', 'def_tds', 'def_safeties', 'punt_returns', 'punt_return_yards', 'kickoff_returns', 'kickoff_return_yards', 'fg_made', 'fg_att', 'fg_made_0_19', 'fg_made_20_29', 'fg_made_30_39', 'fg_made_40_49', 'fg_made_50_59', 'fg_made_60_', 'fg_missed_0_19', 'fg_missed_20_29', 'fg_missed_30_39', 'fg_missed_40_49', 'fg_missed_50_59', 'fg_missed_60_', 'fg_made_distance', 'pat_made', 'pat_att'];
 // Counted from play-by-play or joined from other tables.
-const EXTRA = ['blocked_kicks', 'offense_snaps', 'team_snaps', 'defense_snaps', 'team_def_snaps', 'team_targets', 'team_carries', 'team_air_yards', 'rec_0_4', 'rec_5_9', 'rec_10_19', 'rec_20_29', 'rec_30_39', 'rec_40p', 'pass_td_40p', 'pass_td_50p', 'rush_td_40p', 'rush_td_50p', 'rec_td_40p', 'rec_td_50p', 'pick_six', 'rz_targets', 'rz_carries', 'rz_attempts', 'gl_carries', 'ez_targets', 'deep_targets', 'points_allowed', 'yards_allowed',
+const EXTRA = ['blocked_kicks', 'st_fum_rec', 'st_ff', 'offense_snaps', 'team_snaps', 'defense_snaps', 'team_def_snaps', 'team_targets', 'team_carries', 'team_air_yards', 'rec_0_4', 'rec_5_9', 'rec_10_19', 'rec_20_29', 'rec_30_39', 'rec_40p', 'pass_td_40p', 'pass_td_50p', 'rush_td_40p', 'rush_td_50p', 'rec_td_40p', 'rec_td_50p', 'pick_six', 'rz_targets', 'rz_carries', 'rz_attempts', 'gl_carries', 'ez_targets', 'deep_targets', 'points_allowed', 'yards_allowed',
   // What an average player would have done with the same targets, throws and carries.
   'x_rec', 'x_rec_yd', 'x_rec_td', 'x_rec_fd', 'x_rush_yd', 'x_rush_td', 'x_rush_fd', 'x_cmp', 'x_pass_yd', 'x_pass_td', 'x_pass_fd', 'x_pass_int'];
 
@@ -124,6 +124,8 @@ async function buildSeason(season) {
     for (const c of COPY) { const v = num(g(c)); if (v) row.s[c] = round(v); }
     const blocks = num(g('def_punt_blocks')) + num(g('def_pat_blocks')) + num(g('def_fg_blocks'));
     if (blocks) row.s.blocked_kicks = blocks;
+    // Leagues score a blocked field goal as a miss from that distance.
+    for (const d of g('fg_blocked_list').split(';').map(Number)) if (d) { const c = d >= 60 ? 'fg_missed_60_' : d >= 50 ? 'fg_missed_50_59' : d >= 40 ? 'fg_missed_40_49' : d >= 30 ? 'fg_missed_30_39' : d >= 20 ? 'fg_missed_20_29' : 'fg_missed_0_19'; row.s[c] = (row.s[c] ?? 0) + 1; }
     rows.push(row);
     byKey.set(`${id}|${row.week}`, row);
   });
@@ -174,7 +176,27 @@ async function buildSeason(season) {
   };
   const LOC = { left: 1, middle: 2, right: 3 };
   const GAP = { end: 1, guard: 2, tackle: 3 };
+  // Sleeper's team defense rules, checked against its own 2026 totals: sacks count even when no single player gets one,
+  // special teams fumbles are separate, and points the other side's defense scored are not held against this one.
+  const defense = new Map();
+  for (const r of rows) if (ids[r.player].p === 'DEF') { defense.set(`${r.team}|${r.week}`, r.s); for (const c of ['def_sacks', 'fumble_recovery_opp', 'def_fumbles_forced']) r.s[c] = 0; }
+  const teamPlay = (g) => {
+    if (g('play_deleted') === '1') return;
+    const week = num(g('week')); const has = team(g('posteam')); const other = team(g('defteam')); const kick = ['kickoff', 'punt', 'field_goal', 'extra_point'].includes(g('play_type')) || g('special') === '1';
+    const add = (t, c, n = 1) => { const s = defense.get(`${t}|${week}`); if (s) s[c] = (s[c] ?? 0) + n; };
+    if (num(g('sack'))) add(other, 'def_sacks');
+    if (num(g('safety'))) add(has, 'points_allowed', -2);
+    const scored = team(g('td_team'));
+    // On a kickoff the receiving team has the ball, so a kicking team touchdown is a fumble return.
+    if (num(g('touchdown')) && scored && scored !== has && g('play_type') !== 'no_play' && (!kick || g('play_type') === 'kickoff')) add(has, 'points_allowed', -6);
+    for (const i of [1, 2]) {
+      const lost = team(g(`fumbled_${i}_team`)); const got = team(g(`fumble_recovery_${i}_team`)); const forced = team(g(`forced_fumble_player_${i}_team`));
+      if (lost && got && lost !== got) { add(got, kick ? 'st_fum_rec' : 'fumble_recovery_opp'); const r = kick && byKey.get(`${g(`fumble_recovery_${i}_player_id`)}|${week}`); if (r) r.s.st_fum_rec = (r.s.st_fum_rec ?? 0) + 1; }
+      if (forced) { add(forced, kick ? 'st_ff' : 'def_fumbles_forced'); const r = kick && byKey.get(`${g(`forced_fumble_player_${i}_player_id`)}|${week}`); if (r) r.s.st_ff = (r.s.st_ff ?? 0) + 1; }
+    }
+  };
   await readCsv(await url('pbp', `play_by_play_${season}.csv.gz`), (g) => {
+    teamPlay(g);
     // Official totals count spikes as attempts and kneel-downs as carries.
     const type = { pass: 'pass', qb_spike: 'pass', run: 'run', qb_kneel: 'run' }[g('play_type')];
     if (!type || num(g('two_point_attempt')) || g('play_deleted') === '1') return;
@@ -198,8 +220,9 @@ async function buildSeason(season) {
         if (air >= 20) add(target, 'deep_targets');
         if (complete) {
           add(target, recYds >= 40 ? 'rec_40p' : recYds >= 30 ? 'rec_30_39' : recYds >= 20 ? 'rec_20_29' : recYds >= 10 ? 'rec_10_19' : recYds >= 5 ? 'rec_5_9' : 'rec_0_4');
-          if (passTd && recYds >= 40) { add(target, 'rec_td_40p'); add(passer, 'pass_td_40p'); }
-          if (passTd && recYds >= 50) { add(target, 'rec_td_50p'); add(passer, 'pass_td_50p'); }
+          // After a lateral the touchdown belongs to whoever ran it in, and the passer gets the whole play.
+          const scorer = g('td_player_id') || target; const own = scorer === target ? recYds : num(g('lateral_receiving_yards')); const whole = num(g('passing_yards')) || recYds;
+          for (const d of [40, 50]) { if (passTd && own >= d) add(scorer, `rec_td_${d}p`); if (passTd && whole >= d) add(passer, `pass_td_${d}p`); }
         }
       }
     } else if (rusher) {
@@ -272,13 +295,14 @@ await readCsv(await dpFile('db_playerids.csv'), (g) => {
   players[id] = { n: g('name'), p, t: team(g('team')), b: g('birthdate') || undefined, y: num(g('draft_year')) || undefined, g: g('gsis_id') || undefined, d: num(g('draft_ovr')) || undefined };
 });
 const gsisToSleeper = new Map();
+const unlinked = [];
 await readCsv(await download(`${NFLVERSE}/rosters/roster_${current}.csv`), (g) => {
   const gs = g('gsis_id');
   const p = pos(g('position'));
   let id = g('sleeper_id');
   if (!FANTASY.has(p)) return;
   if (!id && gs) id = Object.keys(players).find((k) => players[k].g === gs) ?? '';
-  if (!id) return;
+  if (!id) { if (gs) unlinked.push({ gs, n: g('full_name'), p, t: team(g('team')), b: g('birth_date') || undefined, y: num(g('rookie_year')) || undefined, st: g('status') || undefined }); return; }
   players[id] = { ...players[id], n: g('full_name'), p: players[id]?.p ?? p, t: team(g('team')), b: g('birth_date') || players[id]?.b, y: num(g('rookie_year')) || players[id]?.y, g: gs || players[id]?.g, st: g('status') || undefined };
 });
 for (const [id, p] of Object.entries(players)) if (p.g) gsisToSleeper.set(p.g, id);
@@ -312,6 +336,20 @@ try {
     if (multi.length > 1) players[id].fp = multi;
   }
 } catch (e) { warnings.push(`Sleeper player list: ${e.message}`); }
+
+// Undrafted rookies often have no Sleeper id in the roster file. Position, team, surname and first initial find them,
+// but only when exactly one player fits.
+{
+  const key = (n, p, t) => { const w = n.toLowerCase().replace(/[^a-z ]/g, '').replace(/ (jr|sr|ii|iii|iv|v)$/, '').split(' '); return `${w[0][0]}|${w.slice(1).join('')}|${p}|${t}`; };
+  const open = new Map();
+  for (const [id, x] of Object.entries(players)) if (!x.g && x.t && x.p !== 'DEF') { const k = key(x.n, x.p, x.t); open.set(k, [...(open.get(k) ?? []), id]); }
+  for (const r of unlinked) {
+    const ids = open.get(key(r.n, r.p, r.t)) ?? [];
+    if (ids.length !== 1 || players[ids[0]].g) continue;
+    Object.assign(players[ids[0]], { g: r.gs, b: players[ids[0]].b ?? r.b, y: players[ids[0]].y ?? r.y, st: r.st });
+    gsisToSleeper.set(r.gs, ids[0]);
+  }
+}
 
 /* ---------- market values ---------- */
 let valueDate = '';

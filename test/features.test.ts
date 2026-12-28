@@ -7,7 +7,8 @@ import { customLeague, type League } from '../src/lib/league';
 import { pitch } from '../src/lib/pitch';
 import { seedOrder, simulate } from '../src/lib/season';
 import type { Matchup, PastTrade } from '../src/lib/sleeper';
-import { gradeTrades, habits, priceOn } from '../src/lib/tradehistory';
+import { dropUndone, gradeTrades, habits, priceOn } from '../src/lib/tradehistory';
+import { compile } from '../src/lib/scoring';
 import { leagueValues } from '../src/lib/values';
 import { advise, defenses, kickoff, live, phi, projector, remaining, schedule, winChance, type WeekGame } from '../src/lib/week';
 
@@ -75,7 +76,7 @@ describe.skipIf(!existsSync(`${DIR}/history.json`))('real data', () => {
   it('fixes a bad lineup but never moves a player who has kicked off', () => {
     const team = rosters[0]; const before = Math.min(...recent[0].games.filter((g) => g.week === week).map((g) => kickoff(g.date, g.time))) - 1;
     const bad = advise(l, team, Array(9).fill('0'), p, before);
-    expect(bad.problems).toHaveLength(9); expect(bad.gain).toBeGreaterThan(50);
+    expect(bad.problems).toHaveLength(9); expect(bad.best).toBeGreaterThan(0); expect(bad.gain).toBeCloseTo(bad.best, 5);
     const good = advise(l, team, bad.seats.map((s) => s.best ?? '0'), p, before);
     expect(good.gain).toBeCloseTo(0, 5); expect(good.swaps).toHaveLength(0);
     expect(advise(l, team, bad.seats.map((s) => s.best ?? '0').reverse(), p, 9e15).swaps).toHaveLength(0);
@@ -121,4 +122,20 @@ describe.skipIf(!existsSync(`${DIR}/history.json`))('real data', () => {
     const o = timeline(l, v); expect(o.size).toBe(12); console.log([...o.values()].map((x) => `${x.ranks.join('>')} ${x.verdict}`).join(' | '));
     expect(priceTrend(pool[0].id, history, true)).toBeDefined();
   });
+});
+
+describe('trades that were undone', () => {
+  const t = (id: string, day: number, one: string[], two: string[]): PastTrade => ({ id, season: 2026, week: 1, date: day * 864e5, sides: [{ roster: 1, name: 'A', got: one.map((player) => ({ player })) }, { roster: 2, name: 'B', got: two.map((player) => ({ player })) }] });
+  it('drops a trade and its reversal, and keeps the rest', () => {
+    const list = [t('a', 1, ['x'], []), t('b', 1.5, [], ['x']), t('c', 2, ['x'], ['y']), t('d', 30, ['y'], ['x'])];
+    expect(dropUndone(list).map((x) => x.id)).toEqual(['c', 'd']);
+  });
+});
+
+it('scores special teams fumbles and blocked kicks as Sleeper does', () => {
+  const f = compile({ def_st_fum_rec: 2, def_st_ff: 1, fum_rec: 2, def_td: 6, st_fum_rec: 1, fgmiss_30_39: -1 });
+  const row = (s: Record<string, number>) => (c: string) => s[c] ?? 0;
+  expect(f(row({ st_fum_rec: 1, st_ff: 1, fumble_recovery_tds: 1 }), 'DEF')).toBe(9);
+  expect(f(row({ st_fum_rec: 1 }), 'WR')).toBe(1);
+  expect(f(row({ fg_missed_30_39: 1 }), 'K')).toBe(-1);
 });
