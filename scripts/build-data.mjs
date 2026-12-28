@@ -13,13 +13,18 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readCsv } from './csv.mjs';
+import { passBucket, runBucket } from './expected.mjs';
+import { buildHistory } from './history.mjs';
+import { buildProspects } from './prospects.mjs';
+
+const EXPECTED = JSON.parse(readFileSync(new URL('./expected.json', import.meta.url), 'utf8'));
 
 const OUT = process.argv[2] ?? 'public/data';
 const FIRST = Number(process.argv[3] ?? 2016);
 const NFLVERSE = 'https://github.com/nflverse/nflverse-data/releases/download';
 const DP = 'https://raw.githubusercontent.com/dynastyprocess/data/master/files';
 const DP_LOCAL = process.env.DP_DIR; // local checkout, for development
-const SCHEMA = 3; // bump when the shape of season files changes
+const SCHEMA = 4; // bump when the shape of season files changes
 
 mkdirSync(OUT, { recursive: true });
 const tmp = await mkdtemp(join(tmpdir(), 'fantasy-'));
@@ -90,7 +95,9 @@ const upcoming = games.filter((g) => g.season === current && g.hs === null).map(
 // Summable weekly columns copied straight from nflverse.
 const COPY = ['completions', 'attempts', 'passing_yards', 'passing_tds', 'passing_interceptions', 'sacks_suffered', 'sack_yards_lost', 'passing_air_yards', 'passing_first_downs', 'passing_epa', 'passing_2pt_conversions', 'passing_20', 'passing_40', 'carries', 'rushing_yards', 'rushing_tds', 'rushing_first_downs', 'rushing_epa', 'rushing_2pt_conversions', 'rushing_10', 'rushing_20', 'rushing_40', 'receptions', 'targets', 'receiving_yards', 'receiving_tds', 'receiving_air_yards', 'receiving_yards_after_catch', 'receiving_first_downs', 'receiving_epa', 'receiving_2pt_conversions', 'receiving_20', 'receiving_40', 'special_teams_tds', 'fumbles_total', 'fumbles_lost_total', 'fumble_recovery_own', 'fumble_recovery_opp', 'fumble_recovery_yards_opp', 'fumble_recovery_tds', 'def_tackles_solo', 'def_tackles_with_assist', 'def_tackle_assists', 'def_tackles_for_loss', 'def_fumbles_forced', 'def_sacks', 'def_sack_yards', 'def_qb_hits', 'def_interceptions', 'def_interception_yards', 'def_pass_defended', 'def_tds', 'def_safeties', 'punt_returns', 'punt_return_yards', 'kickoff_returns', 'kickoff_return_yards', 'fg_made', 'fg_att', 'fg_made_0_19', 'fg_made_20_29', 'fg_made_30_39', 'fg_made_40_49', 'fg_made_50_59', 'fg_made_60_', 'fg_missed_0_19', 'fg_missed_20_29', 'fg_missed_30_39', 'fg_missed_40_49', 'fg_missed_50_59', 'fg_missed_60_', 'fg_made_distance', 'pat_made', 'pat_att'];
 // Counted from play-by-play or joined from other tables.
-const EXTRA = ['blocked_kicks', 'offense_snaps', 'team_snaps', 'defense_snaps', 'team_def_snaps', 'team_targets', 'team_carries', 'team_air_yards', 'rec_0_4', 'rec_5_9', 'rec_10_19', 'rec_20_29', 'rec_30_39', 'rec_40p', 'pass_td_40p', 'pass_td_50p', 'rush_td_40p', 'rush_td_50p', 'rec_td_40p', 'rec_td_50p', 'pick_six', 'rz_targets', 'rz_carries', 'rz_attempts', 'gl_carries', 'ez_targets', 'deep_targets', 'points_allowed', 'yards_allowed'];
+const EXTRA = ['blocked_kicks', 'offense_snaps', 'team_snaps', 'defense_snaps', 'team_def_snaps', 'team_targets', 'team_carries', 'team_air_yards', 'rec_0_4', 'rec_5_9', 'rec_10_19', 'rec_20_29', 'rec_30_39', 'rec_40p', 'pass_td_40p', 'pass_td_50p', 'rush_td_40p', 'rush_td_50p', 'rec_td_40p', 'rec_td_50p', 'pick_six', 'rz_targets', 'rz_carries', 'rz_attempts', 'gl_carries', 'ez_targets', 'deep_targets', 'points_allowed', 'yards_allowed',
+  // What an average player would have done with the same targets, throws and carries.
+  'x_rec', 'x_rec_yd', 'x_rec_td', 'x_rec_fd', 'x_rush_yd', 'x_rush_td', 'x_rush_fd', 'x_cmp', 'x_pass_yd', 'x_pass_td', 'x_pass_fd', 'x_pass_int'];
 
 async function buildSeason(season) {
   const ids = [];
@@ -178,10 +185,13 @@ async function buildSeason(season) {
     const yl = num(g('yardline_100')); const air = num(g('air_yards'));
     const recYds = num(g('receiving_yards')); const rushYds = num(g('rushing_yards'));
     const add = (id, c) => { const r = byKey.get(`${id}|${week}`); if (r) r.s[c] = (r.s[c] ?? 0) + 1; };
+    const expect = (id, cols, bucket) => { const r = byKey.get(`${id}|${week}`); const e = EXPECTED[bucket]; if (r && e) cols.forEach((c, i) => { if (c) r.s[c] = (r.s[c] ?? 0) + e[i]; }); };
     if (type === 'pass' && !sack) {
       if (yl <= 20 && passer) add(passer, 'rz_attempts');
       if (intr && td && !passTd) add(passer, 'pick_six');
+      expect(passer, ['x_cmp', 'x_pass_yd', 'x_pass_td', 'x_pass_fd', 'x_pass_int'], passBucket(air, yl));
       if (target) {
+        expect(target, ['x_rec', 'x_rec_yd', 'x_rec_td', 'x_rec_fd'], passBucket(air, yl));
         if (yl <= 20) add(target, 'rz_targets');
         if (air >= yl) add(target, 'ez_targets');
         if (air >= 20) add(target, 'deep_targets');
@@ -192,6 +202,7 @@ async function buildSeason(season) {
         }
       }
     } else if (rusher) {
+      expect(rusher, [null, 'x_rush_yd', 'x_rush_td', 'x_rush_fd'], runBucket(yl, num(g('qb_scramble'))));
       if (yl <= 20) add(rusher, 'rz_carries');
       if (yl <= 5) add(rusher, 'gl_carries');
       if (rushTd && rushYds >= 40) add(rusher, 'rush_td_40p');
@@ -220,7 +231,7 @@ async function buildSeason(season) {
       r.s.team_targets = tw.targets; r.s.team_carries = tw.carries; r.s.team_air_yards = tw.air;
     }
     for (const c of ['player', 'week', 'team', 'opp', 'post']) cols[c].push(r[c]);
-    for (const c of stats) cols[c].push(r.s[c] ?? 0);
+    for (const c of stats) cols[c].push(c.startsWith('x_') ? round(r.s[c] ?? 0) : r.s[c] ?? 0);
   }
   for (const c of stats) if (!cols[c].some(Boolean)) delete cols[c];
   if (!rows.length) throw new Error(`No rows for ${season}`);
@@ -257,7 +268,7 @@ await readCsv(await dpFile('db_playerids.csv'), (g) => {
   if (g('fantasypros_id')) fpToSleeper.set(g('fantasypros_id'), id);
   const p = pos(g('position'));
   if (!FANTASY.has(p)) return;
-  players[id] = { n: g('name'), p, t: team(g('team')), b: g('birthdate') || undefined, y: num(g('draft_year')) || undefined, g: g('gsis_id') || undefined };
+  players[id] = { n: g('name'), p, t: team(g('team')), b: g('birthdate') || undefined, y: num(g('draft_year')) || undefined, g: g('gsis_id') || undefined, d: num(g('draft_ovr')) || undefined };
 });
 const gsisToSleeper = new Map();
 await readCsv(await download(`${NFLVERSE}/rosters/roster_${current}.csv`), (g) => {
@@ -351,6 +362,8 @@ const recent = new Set();
 for (const s of seasons.filter((x) => x >= current - 1)) for (const p of JSON.parse(readFileSync(join(OUT, `stats-${s}.json`), 'utf8')).players) recent.add(p.id);
 for (const [id, p] of Object.entries(players)) if (!p.v1 && !p.dd && !p.st && !recent.has(p.g) && !(p.y >= current - 1) && !p.t) delete players[id];
 
+try { await buildHistory(OUT, current, fpToSleeper, players); } catch (e) { warnings.push(`value history: ${e.message}`); }
+try { await buildProspects(OUT, current, download); } catch (e) { warnings.push(`prospects: ${e.message}`); }
 write('players.json', { players, picks });
 write('meta.json', { built: new Date().toISOString(), season: current, week: lastWeek, nextWeek: upcoming.length ? Math.min(...upcoming) : null, seasons: seasons.sort((a, b) => b - a), valueDate, dealer, warnings });
 rmSync(tmp, { recursive: true, force: true });

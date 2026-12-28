@@ -1,11 +1,20 @@
 import { useMemo, useState } from 'preact/hooks';
 import { impact, judge, tradeIdeas, type Idea } from '../lib/analysis';
+import { pitch, type Tone } from '../lib/pitch';
+import type { Odds } from '../lib/season';
 import { meta } from '../lib/data';
 import type { Team } from '../lib/league';
-import { asset, clearTrade, genericPicks, horizon, iGet, iGive, league, partnerId, setHorizon, values, type AssetView } from '../state';
-import { cx, fmt, Name, one, Pick, Pos, Sheet, signed } from './bits';
+import { asset, clearTrade, genericPicks, horizon, iGet, iGive, league, odds, partnerId, reports, seasonOf, setHorizon, sub, values, week, type AssetView } from '../state';
+import { HistoryPage } from './History';
+import { MarketPage } from './Market';
+import { LONG } from './names';
+import { cx, fmt, Name, one, pct, Pick, Pos, Sections, Segmented, Sheet, signed } from './bits';
 
 export function TradePage() {
+  return <><Sections tab="trade" items={[['calc', 'Calculator'], ['market', 'Buy and sell'], ['history', 'History']]} />{sub.value === 'market' ? <MarketPage /> : sub.value === 'history' ? <HistoryPage /> : <Calculator />}</>;
+}
+
+function Calculator() {
   const l = league.value;
   const [adding, setAdding] = useState<'get' | 'give' | null>(null);
   const me = l.rosters.find((t) => t.id === l.myTeam);
@@ -31,7 +40,7 @@ export function TradePage() {
           {v.winner && <Even need={v.needed} side={light} partner={partner} me={me} />}
           <p class="note">Totals count a package for less than its parts, because one star fills a single lineup spot.</p>
         </section>)}
-      {both && me && partner && <Lineups me={me} partner={partner} />}
+      {both && me && partner && <><Lineups me={me} partner={partner} /><Chances me={me} partner={partner} /><Pitch me={me} partner={partner} /></>}
       {me && l.rosters.length > 1 && <Ideas me={me} />}
       {values.value.superflex && meta.value?.dealer && <Credit />}
       {adding && <Adder side={adding} team={me ? (adding === 'get' ? partner : me) : undefined} onClose={() => setAdding(null)} />}
@@ -127,5 +136,57 @@ function Adder({ side, team, onClose }: { side: 'get' | 'give'; team?: Team; onC
         <button key={a.id} class="asset pickable" aria-pressed={target.value.includes(a.id)} onClick={() => flip(a.id)}><Pos p={a.pos} /><span class="grow"><b>{a.name}</b><small>{a.sub}</small></span><b class="val">{fmt(a.value)}</b><span class="check" aria-hidden="true">{target.value.includes(a.id) ? '✓' : '+'}</span></button>))}
       {!list.length && <p>No match for “{q}”.</p>}
     </Sheet>
+  );
+}
+
+/** Reruns the season with both lineups changed. Same random numbers each time, so the difference is the trade. */
+function Chances({ me, partner }: { me: Team; partner: Team }) {
+  const l = league.value; const v = values.value;
+  const [out, setOut] = useState<{ key: string; a: Map<number, Odds>; b: Map<number, Odds> } | string | null>(null);
+  const real = (ids: string[]) => ids.filter((x) => !x.startsWith('pick:'));
+  const get = real(iGet.value); const give = real(iGive.value);
+  const key = `${get}|${give}|${partner.id}`;
+  if (!week.value || week.value >= (l.playoffs?.start ?? 15) || l.status !== 'in_season') return null;
+  const run = async () => {
+    setOut('Playing out the season…');
+    try {
+      const data = await seasonOf(l);
+      const change = new Map([[me.id, impact(me, give, get, l, v).delta], [partner.id, impact(partner, get, give, l, v).delta]]);
+      setOut({ key, a: odds(l, data), b: odds(l, data, change) });
+    } catch (e) { setOut((e as Error).message); }
+  };
+  const show = out && typeof out !== 'string' && out.key === key ? out : null;
+  const line = (t: Team, k: 'playoffs' | 'title') => `${pct(show!.a.get(t.id)![k])} → ${pct(show!.b.get(t.id)![k])}`;
+  return (
+    <section class="card"><h2>Season odds</h2>
+      {show ? <div class="scroll"><table><thead><tr><th>Team</th><th class="n">Playoffs</th><th class="n">Title</th></tr></thead><tbody>{[me, partner].map((t) => <tr key={t.id}><td>{t === me ? 'You' : t.name}</td><td class="n"><b>{line(t, 'playoffs')}</b></td><td class="n"><b>{line(t, 'title')}</b></td></tr>)}</tbody></table></div>
+        : <>{typeof out === 'string' ? <p role="status">{out}</p> : <p>See how this trade moves both teams’ playoff and title chances.</p>}<button class="btn" onClick={run}>Check the odds</button></>}
+    </section>
+  );
+}
+
+function Pitch({ me, partner }: { me: Team; partner: Team }) {
+  const l = league.value; const v = values.value;
+  const [open, setOpen] = useState(false);
+  const [tone, setTone] = useState<Tone>('friendly');
+  const [edit, setEdit] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const gets = iGet.value.map(asset).filter((x) => !!x); const gives = iGive.value.map(asset).filter((x) => !!x);
+  const weak = (id: number) => reports.value.find((r) => r.team.id === id)?.positions.filter((p) => p.z < -0.3 && !['K', 'DEF'].includes(p.pos)).sort((a, b) => a.z - b.z) ?? [];
+  const theirs = weak(partner.id).find((p) => gives.some((g) => g.pos === p.pos)); const mine = weak(me.id).find((p) => gets.some((g) => g.pos === p.pos));
+  const real = (xs: AssetView[]) => xs.filter((x) => !x.pick).map((x) => x.id);
+  const verdict = judge(gets.map((x) => x.value), gives.map((x) => x.value));
+  const text = edit ?? pitch({
+    to: partner.owner ?? partner.name, give: gives.map((g) => g.name.replace(/ \(.*\)$/, '')), get: gets.map((g) => g.name.replace(/ \(.*\)$/, '')), theirGain: impact(partner, real(gets), real(gives), l, v).delta,
+    theirNeed: theirs && LONG[theirs.pos].toLowerCase(), iGiveNeed: !!theirs, myNeed: mine && LONG[mine.pos].toLowerCase(), fairness: (verdict.a - verdict.b) / Math.max(verdict.a, verdict.b, 1),
+  }, tone);
+  const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* the text is selectable either way */ } };
+  return (
+    <section class="card"><h2>Trade pitch</h2>
+      {!open ? <><p>Get a message to send {partner.owner ?? partner.name} with this offer.</p><button class="btn" onClick={() => { setEdit(null); setOpen(true); }}>Write the pitch</button></> : <>
+        <Segmented label="Tone" value={tone} onChange={(t) => { setTone(t); setEdit(null); }} options={[['friendly', 'Friendly'], ['direct', 'Direct'], ['short', 'Short']]} />
+        <textarea aria-label="Message" rows={7} value={text} onInput={(e) => setEdit(e.currentTarget.value)} />
+        <div class="row"><button class="btn primary" onClick={copy}>{copied ? 'Copied' : 'Copy message'}</button>{'share' in navigator && <button class="btn" onClick={() => { void navigator.share({ text }).catch(() => {}); }}>Share</button>}</div></>}
+    </section>
   );
 }

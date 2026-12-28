@@ -1,8 +1,9 @@
 import { useMemo } from 'preact/hooks';
-import { age, players, recent } from '../lib/data';
+import { age, loadHistory, players, recent } from '../lib/data';
 import { openPlayer, rule, values } from '../state';
 import { fmt, one, Pos, Sheet } from './bits';
 import { Lines } from './charts';
+import { useLoad } from './load';
 
 export function PlayerSheet({ id }: { id: string }) {
   // Explorer rows carry nflverse ids; everything else uses Sleeper ids.
@@ -18,6 +19,8 @@ export function PlayerSheet({ id }: { id: string }) {
     }
     return { season: s.season, name: s.players[k]?.n, pos: s.players[k]?.p, rows: rows.sort((a, b) => a.week - b.week) };
   }), [gsis, rule.value, recent.value]);
+  const history = useLoad(sid ? loadHistory : null, 'history').data;
+  const price = (sid && history?.players[sid]?.[values.value.superflex ? 1 : 0].map((y, i) => ({ x: Date.parse(history.weeks[i]), y })).filter((p) => p.y).slice(-52)) || [];
   const seen = log.find((s) => s.rows.length);
   const pos = v?.pos ?? seen?.pos ?? '';
   const cols: [string, (g: (c: string) => number) => number][] = pos === 'QB' ? [['Pass yd', (g) => g('passing_yards')], ['Pass TD', (g) => g('passing_tds')], ['Int', (g) => g('passing_interceptions')], ['Rush yd', (g) => g('rushing_yards')]]
@@ -35,7 +38,8 @@ export function PlayerSheet({ id }: { id: string }) {
           <div><dt>Projected</dt><dd>{one(v.form.proj)}</dd><small>points a game</small></div>
           <div><dt>This season</dt><dd>{fmt(v.season)}</dd><small>win-now value</small></div>
           <div><dt>Long term</dt><dd>{fmt(v.dynasty)}</dd><small>{Math.abs(v.adj - 1) < 0.02 ? 'market price' : `${v.adj > 1 ? '+' : '−'}${Math.abs((v.adj - 1) * 100).toFixed(0)}% for this league`}</small></div>
-        </dl></>}
+        </dl>
+        {price.length > 3 && <section><h3>Market price, last year</h3><Lines label="Price" lines={[{ key: 'v', label: 'Price', points: price }]} xText={(x) => new Date(x).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })} fy={fmt} /></section>}</>}
       {log.filter((s) => s.rows.length).map((s, i) => (
         <section key={s.season}><h3>{s.season}</h3>
           {i === 0 && s.rows.length > 1 && <Lines label="Fantasy points" lines={[{ key: 'p', label: 'Points', points: s.rows.map((r) => ({ x: r.week, y: r.pts })) }]} xText={(x) => `Wk ${x}`} fy={one} />}

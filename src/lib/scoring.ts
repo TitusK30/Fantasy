@@ -81,3 +81,10 @@ const BASE: Scoring = {
 export const preset = (rec: number, over: Scoring = {}): Scoring => ({ ...BASE, rec, ...over });
 export const isSkill = (p: string) => SKILL.has(p);
 export const isIdp = (p: string) => IDP.has(p);
+
+/** Swaps results for what an average player would have produced from the same chances. */
+const EXPECTED: Record<string, string> = {
+  receptions: 'x_rec', receiving_yards: 'x_rec_yd', receiving_tds: 'x_rec_td', receiving_first_downs: 'x_rec_fd', rushing_yards: 'x_rush_yd', rushing_tds: 'x_rush_td', rushing_first_downs: 'x_rush_fd',
+  completions: 'x_cmp', passing_yards: 'x_pass_yd', passing_tds: 'x_pass_td', passing_first_downs: 'x_pass_fd', passing_interceptions: 'x_pass_int',
+};
+export const expectedRow = (s: Row): Row => (c) => s(EXPECTED[c] ?? c);

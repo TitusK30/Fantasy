@@ -10,8 +10,8 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export interface User { user_id: string; username: string; display_name: string; avatar: string | null }
-interface RawLeague { league_id: string; name: string; season: string; status: string; total_rosters: number; roster_positions: string[]; scoring_settings: Record<string, number>; settings: Record<string, number>; avatar: string | null }
-interface RawRoster { roster_id: number; owner_id: string | null; co_owners?: string[] | null; players: string[] | null; reserve: string[] | null; taxi: string[] | null; settings: Record<string, number> }
+interface RawLeague { league_id: string; name: string; season: string; status: string; total_rosters: number; roster_positions: string[]; scoring_settings: Record<string, number>; settings: Record<string, number>; avatar: string | null; previous_league_id?: string | null }
+interface RawRoster { roster_id: number; owner_id: string | null; co_owners?: string[] | null; players: string[] | null; starters?: string[] | null; reserve: string[] | null; taxi: string[] | null; settings: Record<string, number> }
 interface RawUser { user_id: string; display_name: string; avatar: string | null; metadata?: { team_name?: string } | null }
 interface RawPick { season: string; round: number; roster_id: number; owner_id: number }
 export interface Matchup { roster_id: number; matchup_id: number | null; points: number; starters: string[] | null; players_points?: Record<string, number> }
@@ -33,6 +33,8 @@ export function shape(r: RawLeague): League {
   return {
     id: r.league_id, name: r.name, season: Number(r.season), status: r.status, teams: r.total_rosters, type: s.type === 2 ? 'dynasty' : s.type === 1 ? 'keeper' : 'redraft',
     bestBall: !!s.best_ball, slots: r.roster_positions ?? [], scoring: r.scoring_settings ?? {}, rosters: [], draftRounds: s.draft_rounds || 4,
+    playoffs: { start: s.playoff_week_start || 15, teams: s.playoff_teams || 6, roundType: s.playoff_round_type || 0 }, median: !!s.league_average_match, divisions: s.divisions || 0,
+    deadline: s.trade_deadline, previous: r.previous_league_id && r.previous_league_id !== '0' ? r.previous_league_id : undefined,
   };
 }
 
@@ -51,7 +53,7 @@ export function assemble(l: League, rosters: RawRoster[], users: RawUser[], trad
     const s = r.settings ?? {};
     return {
       id: r.roster_id, userId: r.owner_id ?? undefined, name: u?.metadata?.team_name || u?.display_name || `Team ${r.roster_id}`, owner: u?.display_name, avatar: u?.avatar ?? undefined,
-      players: (r.players ?? []).filter((p) => p !== '0'), taxi: r.taxi ?? [], reserve: r.reserve ?? [], picks: [],
+      players: (r.players ?? []).filter((p) => p !== '0'), taxi: r.taxi ?? [], reserve: r.reserve ?? [], picks: [], starters: r.starters ?? undefined, division: s.division,
       wins: s.wins ?? 0, losses: s.losses ?? 0, ties: s.ties ?? 0, pf: (s.fpts ?? 0) + (s.fpts_decimal ?? 0) / 100,
     };
   });
@@ -75,4 +77,53 @@ function givePicks(l: League, teams: Team[], traded: RawPick[]) {
     const tier: Pick['tier'] = season !== first ? 'Mid' : place < 1 / 3 ? 'Early' : place < 2 / 3 ? 'Mid' : 'Late';
     teams.find((x) => x.id === owner)?.picks.push({ id: `pick:${season}:${round}:${t.id}`, season, round, from: t.id, tier });
   }
+}
+
+/* ---------- fetched only when a screen needs them ---------- */
+export interface BracketGame { r: number; m: number; t1: number | null; t2: number | null; w: number | null; l: number | null; p?: number; t1_from?: { w?: number; l?: number }; t2_from?: { w?: number; l?: number } }
+export const bracket = (league: string) => get<BracketGame[] | null>(`/league/${league}/winners_bracket`);
+export const seasonMatchups = (league: string, weeks: number) => Promise.all(Array.from({ length: weeks }, (_, i) => matchups(league, i + 1).then((m) => m ?? [])));
+export const trending = () => get<{ player_id: string; count: number }[] | null>('/players/nfl/trending/add?limit=100');
+
+export interface TradePiece { player?: string; pick?: { season: number; round: number; from: number; became?: string }; faab?: number }
+export interface PastTrade { id: string; season: number; week: number; date: number; sides: { roster: number; user?: string; name: string; got: TradePiece[] }[] }
+interface RawTransaction { transaction_id: string; type: string; status: string; created: number; leg: number; adds: Record<string, number> | null; roster_ids: number[]; draft_picks: { season: string; round: number; roster_id: number; owner_id: number }[]; waiver_budget: { sender: number; receiver: number; amount: number }[] }
+interface RawDraft { draft_id: string; season: string; status: string; type: string }
+interface RawDraftPick { round: number; draft_slot: number; player_id: string }
+
+/** Every completed trade in this league and up to two seasons before it. */
+export async function pastTrades(l: League): Promise<PastTrade[]> {
+  const out: PastTrade[] = [];
+  const became = new Map<string, string>();
+  let id: string | undefined = l.id;
+  for (let back = 0; id && back < 3; back++) {
+    const league: string = id;
+    const [raw, rosters, users, drafts, ...weeks] = await Promise.all([
+      get<RawLeague | null>(`/league/${league}`), get<RawRoster[] | null>(`/league/${league}/rosters`), get<RawUser[] | null>(`/league/${league}/users`), get<RawDraft[] | null>(`/league/${league}/drafts`),
+      ...Array.from({ length: 18 }, (_, i) => get<RawTransaction[] | null>(`/league/${league}/transactions/${i + 1}`)),
+    ]);
+    if (!raw) break;
+    const byUser = new Map((users ?? []).map((u) => [u.user_id, u.metadata?.team_name || u.display_name]));
+    const owner = new Map((rosters ?? []).map((r) => [r.roster_id, r.owner_id ?? undefined]));
+    // A traded pick is worth whoever it turned into, once that draft is done.
+    await Promise.all((drafts ?? []).filter((d) => d.status === 'complete' && d.type !== 'auction').map(async (d) => {
+      const [full, made] = await Promise.all([get<{ slot_to_roster_id?: Record<string, number> | null }>(`/draft/${d.draft_id}`), get<RawDraftPick[] | null>(`/draft/${d.draft_id}/picks`)]);
+      for (const p of made ?? []) { const from = full?.slot_to_roster_id?.[p.draft_slot]; if (from) became.set(`${d.season}:${p.round}:${from}`, p.player_id); }
+    }));
+    for (const t of weeks.flatMap((w) => w ?? [])) {
+      if (t.type !== 'trade' || t.status !== 'complete') continue;
+      out.push({
+        id: t.transaction_id, season: Number(raw.season), week: t.leg, date: t.created,
+        sides: t.roster_ids.map((r) => { const user = owner.get(r); return {
+          roster: r, user, name: (user && byUser.get(user)) || `Team ${r}`,
+          got: [...Object.entries(t.adds ?? {}).filter(([, to]) => to === r).map(([player]) => ({ player })),
+            ...t.draft_picks.filter((p) => p.owner_id === r).map((p) => ({ pick: { season: Number(p.season), round: p.round, from: p.roster_id } })),
+            ...(t.waiver_budget ?? []).filter((w) => w.receiver === r).map((w) => ({ faab: w.amount }))],
+        }; }),
+      });
+    }
+    id = raw.previous_league_id && raw.previous_league_id !== '0' ? raw.previous_league_id : undefined;
+  }
+  for (const t of out) for (const s of t.sides) for (const g of s.got) if (g.pick) g.pick.became = became.get(`${g.pick.season}:${g.pick.round}:${g.pick.from}`);
+  return out.sort((a, b) => b.date - a.date);
 }
