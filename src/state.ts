@@ -1,10 +1,11 @@
 import { computed, effect, signal } from '@preact/signals';
 import { analyze, pickName, type TeamReport } from './lib/analysis';
-import { meta, picks, players, recent } from './lib/data';
+import { meta, picks, players, recent, type Game } from './lib/data';
 import { customLeague, type League, type Pick } from './lib/league';
 import { compile } from './lib/scoring';
 import { simulate, type Odds, type SeasonInput } from './lib/season';
 import { bracket, findUser, loadLeague, matchups, nflState, seasonMatchups, userLeagues, type BracketGame, type Matchup, type User } from './lib/sleeper';
+import { carryOver, playoffWeeks, runs, type Run } from './lib/playoffs';
 import { defenses, live, projector, schedule, type Projector } from './lib/week';
 import type { Move } from './lib/tradefinder';
 import { defaultHorizon, leagueValues, type LeagueValues } from './lib/values';
@@ -134,6 +135,15 @@ export function weekly(l: League, w: number): Projector {
   let m = weekMemo.get(v); if (!m) weekMemo.set(v, (m = new Map()));
   let p = m.get(w); if (!p) m.set(w, (p = projector(v, schedule(recent.value[0].games, w), defenses(recent.value[0], l))));
   return p;
+}
+const runMemo = new WeakMap<LeagueValues, Map<string, Map<string, Run>>>();
+/** Everyone's games in this league's playoff weeks that are still to come. `next` holds next season's games instead. */
+export function playoffRuns(l: League, next?: Game[]): { weeks: number[]; runs: Map<string, Run> } {
+  const { v } = evaluate(l); const from = next ? 1 : week.value ?? 99; const weeks = playoffWeeks(l).filter((w) => w >= from);
+  let m = runMemo.get(v); if (!m) runMemo.set(v, (m = new Map()));
+  const key = `${next ? 'next' : 'now'}${weeks.join()}`; let r = m.get(key);
+  if (!r) { const def = defenses(recent.value[0], l); m.set(key, (r = runs(v, next ?? recent.value[0].games, weeks, next ? carryOver(def) : def))); }
+  return { weeks, runs: r };
 }
 export const scores = signal<Record<string, Matchup[]>>({});
 export async function pullScores(ls: League[]) {

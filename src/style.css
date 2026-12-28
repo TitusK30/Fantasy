@@ -188,3 +188,4 @@ main:has(> .ask) { padding-bottom: calc(var(--nav) + 110px + env(safe-area-inset
 .chev { flex: none; width: 24px; display: grid; place-items: center; color: var(--ink2); margin: 0 -8px 0 4px; transition: transform .25s var(--ease); } .chev.up-side { transform: rotate(180deg); }
 .prow-group + .prow-group, .flush > div + div:has(> .line) { border-top: 1px solid var(--line); }
 .kind { display: grid; justify-items: center; gap: 3px; font-size: 12px; padding: 5px 0; } .chart-title { padding: 12px 16px 0; font-weight: 600; color: var(--ink2); }
+.foes { display: inline-flex; gap: 5px; } .foes i { font-style: normal; font-weight: 600; font-size: 12px; padding: 1px 6px; border-radius: 7px; background: var(--raise); position: relative; } .foes i.good { background: color-mix(in srgb, var(--good) 13%, transparent); } .foes i.bad { background: color-mix(in srgb, var(--bad) 13%, transparent); }

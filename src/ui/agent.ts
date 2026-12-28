@@ -106,7 +106,7 @@ export function tools(addCard: (c: Card) => void): Tool[] {
     { name: 'judge_trade', description: 'Grades a trade for my team. Names of players, or picks such as "2027 late 1st".', parameters: OBJ({ i_get: LIST(STR), i_give: LIST(STR) }, ['i_get', 'i_give']),
       run: ({ i_get, i_give }) => {
         const give = ids(i_give, me?.id); const get = ids(i_get); const partner = get.got.map(ownerOf).find((t) => t && t.id !== me?.id); if (give.bad.length || get.bad.length) return { error: `Not found: ${[...give.bad, ...get.bad].join(', ')}` };
-        const j = judge(get.got.map((id) => asset(id)!.value), give.got.map((id) => asset(id)!.value)); const real = (x: string[]) => x.filter((y) => !y.startsWith('pick:'));
+        const j = judge(get.got.map((id) => asset(id)!.value), give.got.map((id) => asset(id)!.value), values.value.star); const real = (x: string[]) => x.filter((y) => !y.startsWith('pick:'));
         const text = j.winner === null ? 'Fair trade' : `${j.label} to ${j.winner === 'a' ? 'you' : partner?.name ?? 'them'}`; addCard({ kind: 'trade', partner: partner?.id ?? null, get: get.got, give: give.got, text });
         return { verdict: text, iGetWorth: j.a, iGiveWorth: j.b, get: get.got.map((id) => `${asset(id)!.name} ${asset(id)!.value}`), give: give.got.map((id) => `${asset(id)!.name} ${asset(id)!.value}`), withTeam: partner?.name, ...(me && partner ? { myLineupChange: r1(impact(me, real(give.got), real(get.got), l, v).delta), theirLineupChange: r1(impact(partner, real(get.got), real(give.got), l, v).delta) } : {}) };
       } },

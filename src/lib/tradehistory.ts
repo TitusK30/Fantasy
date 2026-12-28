@@ -3,7 +3,7 @@ import type { History, SeasonStats } from './data';
 import { isSuperflex, type League } from './league';
 import { compile } from './scoring';
 import type { PastTrade, TradePiece } from './sleeper';
-import type { LeagueValues } from './values';
+import { marketPrice, type LeagueValues } from './values';
 import { packageValue } from './analysis';
 
 const ORD = ['', '1st', '2nd', '3rd', '4th', '5th'];
@@ -17,6 +17,12 @@ export function priceOn(p: TradePiece, date: number, h: History, sf: boolean): n
   const o = ORD[Math.min(5, p.pick.round)]; const years = [p.pick.season, p.pick.season - 1, p.pick.season - 2, p.pick.season + 1];
   for (const y of years) for (const name of [`${y} Mid ${o}`, `${y} ${o}`, `${y} Pick ${p.pick.round}.06`]) { const v = h.picks[name]?.[k][w]; if (v) return v; }
   return 0;
+}
+/** How far something trades above or below its listed price today, applied to old prices too, since only listed ones go back years. */
+function realPrice(p: TradePiece, h: History, v: LeagueValues): number {
+  const listed = priceOn(p, Date.now(), h, v.superflex); const x = p.player ? v.byId.get(p.player)?.player : undefined;
+  const now = x ? marketPrice(x, v.superflex) : p.pick ? v.pick({ id: '', season: p.pick.season, round: p.pick.round, from: p.pick.from, tier: 'Mid' }) : 0;
+  return listed > 0 && now > 0 ? Math.min(6, Math.max(0.3, now / listed)) : 1;
 }
 /** Leaves out trades that were undone within a week, such as a mistake the commissioner reversed. */
 export function dropUndone(trades: PastTrade[]): PastTrade[] {
@@ -52,10 +58,10 @@ export function gradeTrades(trades: PastTrade[], l: League, v: LeagueValues, h: 
         const now = id ? v.byId.get(id)?.dynasty ?? 0 : pick ? v.pick({ id: '', season: pick.season, round: pick.round, from: pick.from, tier: 'Mid' }) : 0;
         // In redraft, a trade only counts for the season it was made in.
         const pts = id ? (games.get(gsis(id) ?? '') ?? []).filter((g) => g.at >= from && (!redraft || g.season === t.season)).reduce((x, g) => x + g.pts, 0) : 0;
-        return { piece, then: priceOn(piece, t.date, h, sf), now, pts };
+        return { piece, then: priceOn(piece, t.date, h, sf) * realPrice(piece, h, v), now, pts };
       });
       const sum = (k: 'then' | 'now' | 'pts') => got.reduce((x, g) => x + g[k], 0);
-      return { name: s.name, user: s.user, got, then: packageValue(got.map((g) => g.then)), now: packageValue(got.map((g) => g.now)), pts: sum('pts'), grade: '', share: 0 };
+      return { name: s.name, user: s.user, got, then: packageValue(got.map((g) => g.then), v.star), now: packageValue(got.map((g) => g.now), v.star), pts: sum('pts'), grade: '', share: 0 };
     });
     const by = redraft ? 'points' as const : 'value' as const;
     const score = (s: SideResult) => (by === 'points' ? s.pts : s.now);
@@ -68,7 +74,7 @@ export function gradeTrades(trades: PastTrade[], l: League, v: LeagueValues, h: 
 }
 
 export interface Habit { user: string; name: string; trades: number; paid: number; won: number; likes: string[]; sells: string[]; overpays?: string }
-/** What each manager tends to do, from prices on the day of each trade. */
+/** What each manager tends to do, from prices on the day of each trade. Those are long-term prices, so redraft counts players instead. */
 export function habits(graded: GradedTrade[], posOf: (id: string) => string | undefined): Habit[] {
   const by = new Map<string, { name: string; n: number; got: number; gave: number; won: number; net: Map<string, number>; over: Map<string, number[]> }>();
   for (const g of graded) {
@@ -76,17 +82,17 @@ export function habits(graded: GradedTrade[], posOf: (id: string) => string | un
     g.sides.forEach((s, i) => {
       const o = g.sides[1 - i]; const key = s.user ?? s.name;
       const h = by.get(key) ?? { name: s.name, n: 0, got: 0, gave: 0, won: 0, net: new Map(), over: new Map() }; by.set(key, h);
-      if (!s.then || !o.then) return;
+      const count = g.by === 'points'; if (!count && (!s.then || !o.then)) return;
       h.n++; h.got += s.then; h.gave += o.then; if (s.share > 0.08) h.won++;
       const kind = (p: TradePiece) => (p.player ? posOf(p.player) ?? '' : p.pick ? 'Picks' : '');
-      for (const [side, sign] of [[s, 1], [o, -1]] as const) for (const x of side.got) { const k = kind(x.piece); if (k) h.net.set(k, (h.net.get(k) ?? 0) + sign * x.then); }
+      for (const [side, sign] of [[s, 1], [o, -1]] as const) for (const x of side.got) { const k = kind(x.piece); if (k) h.net.set(k, (h.net.get(k) ?? 0) + sign * (count ? 500 : x.then)); }
       const main = [...s.got].sort((a, b) => b.then - a.then)[0]; const k = main && kind(main.piece);
-      if (k) h.over.set(k, [...(h.over.get(k) ?? []), o.then / s.then - 1]);
+      if (k && !count) h.over.set(k, [...(h.over.get(k) ?? []), o.then / s.then - 1]);
     });
   }
   return [...by.entries()].filter(([, h]) => h.n).map(([user, h]) => {
     const net = [...h.net.entries()].filter(([, x]) => Math.abs(x) > 800).sort((a, b) => b[1] - a[1]);
     const over = [...h.over.entries()].map(([k, a]) => [k, a.reduce((x, y) => x + y, 0) / a.length, a.length] as const).filter(([, x, c]) => x > 0.08 && c > 1).sort((a, b) => b[1] - a[1])[0];
-    return { user, name: h.name, trades: h.n, paid: h.gave / h.got - 1, won: h.won, likes: net.filter((x) => x[1] > 0).slice(0, 2).map((x) => x[0]), sells: net.filter((x) => x[1] < 0).slice(-2).reverse().map((x) => x[0]), overpays: over?.[0] };
+    return { user, name: h.name, trades: h.n, paid: h.got ? h.gave / h.got - 1 : 0, won: h.won, likes: net.filter((x) => x[1] > 0).slice(0, 2).map((x) => x[0]), sells: net.filter((x) => x[1] < 0).slice(-2).reverse().map((x) => x[0]), overpays: over?.[0] };
   }).sort((a, b) => b.paid - a.paid);
 }

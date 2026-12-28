@@ -7,11 +7,13 @@ import { Strengths } from './charts';
 import { Icon } from './icons';
 import { LineupPage } from './Lineup';
 import { LONG } from './names';
+import { CoverPage } from './Cover';
 import { OutlookPage } from './Outlook';
+import { PlayoffsPage } from './Playoffs';
 import { WaiversPage } from './Waivers';
 
 export function TeamPage() {
-  return sub.value === 'lineup' ? <LineupPage /> : sub.value === 'waivers' ? <WaiversPage /> : sub.value === 'outlook' ? <OutlookPage /> : <Grade />;
+  return sub.value === 'lineup' ? <LineupPage /> : sub.value === 'waivers' ? <WaiversPage /> : sub.value === 'outlook' ? <OutlookPage /> : sub.value === 'playoffs' ? <PlayoffsPage /> : sub.value === 'cover' ? <CoverPage /> : <Grade />;
 }
 /** A slot name short enough for the left edge of a row. */
 export const slotName = (s: string) => ({ FLEX: 'Flex', SUPER_FLEX: 'Super', REC_FLEX: 'W/T', WRRB_FLEX: 'W/R', IDP_FLEX: 'IDP' })[s] ?? (s.length > 5 ? (SLOT_NAMES[s] ?? s).slice(0, 5) : s);
@@ -28,7 +30,7 @@ function Grade() {
     <>
       <Hero title={mine ? 'My team' : r.team.name} back={mine ? undefined : () => { teamView.value = null; }} right={<Horizon />} info={<><p><b>The grade</b> compares this team with the rest of the league, using its best lineup, total value and depth.</p><p><b>Lineup</b> is the best starting lineup’s projected points a game under this league’s scoring.</p><p><b>Average age</b> counts valuable players more.</p></>}>
         <div class="report"><span class="grade">{r.grade}</span><div class="grow">{mine && <b>{r.team.name}</b>}<span>{r.outlook}, {nth(r.ranks.overall)} of {n}</span><button class="pill" onClick={() => setPicking(true)}><Icon n="players" size={18} />Other teams</button></div></div>
-        {mine && <Quick tab="team" items={[['lineup', 'Start or sit', 'lineup'], ['waivers', 'Waivers', 'add'], ['outlook', 'Outlook', 'outlook']]} />}
+        {mine && <Quick tab="team" items={[['lineup', 'Start or sit', 'lineup'], ['waivers', 'Waivers', 'add'], ['outlook', 'Outlook', 'outlook'], ['playoffs', 'Playoffs', 'trophy'], ['cover', 'Backups', 'shield']]} />}
       </Hero>
       <Card><Figures items={[['Lineup', one(r.points), nth(r.ranks.points)], ['Value', r.value >= 10000 ? `${(r.value / 1000).toFixed(1)}K` : fmt(r.value), nth(r.ranks.value)], ['Depth', nth(r.ranks.depth), `of ${n}`], ['Age', one(r.avgAge), 'average']]} /></Card>
       <Card title="Strong and weak spots"><Strengths rows={r.positions.map((p) => ({ label: p.pos, z: p.z, text: nth(p.rank) }))} /></Card>

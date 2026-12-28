@@ -54,6 +54,13 @@ export function defenses(season: SeasonStats, l: League): Map<string, Defense> {
 const OUT = /^(Out|IR|PUP|Sus|DNR|COV|NFI|NA)/i;
 export const playChance = (v: Valued) => (v.player.st === 'RES' || v.player.st === 'SUS' || OUT.test(v.player.inj ?? '') ? 0 : /^Doubtful/i.test(v.player.inj ?? '') ? 0.1 : /^Questionable/i.test(v.player.inj ?? '') ? 0.85 : 1);
 
+/** How a game bends a player's usual points: the defense, and how much their team is expected to score. */
+export function bend(x: Valued, game: WeekGame, def: Map<string, Defense>): number {
+  // A team expected to score 27 lifts its players a little; a defense wants its opponent held down.
+  const total = x.pos === 'DEF' ? (game.oppImplied ? 45 - game.oppImplied : null) : game.implied;
+  return (def.get(`${game.opp}|${x.pos}`)?.factor ?? 1) * (total ? Math.min(1.15, Math.max(0.85, (total / 22.5) ** 0.4)) : 1);
+}
+
 export type Projector = (id: string) => WeekLine | undefined;
 /** Our own estimate: recent form, bent by the matchup, the betting line and the injury report. */
 export function projector(v: LeagueValues, games: Map<string, WeekGame>, def: Map<string, Defense>): Projector {
@@ -65,11 +72,8 @@ export function projector(v: LeagueValues, games: Map<string, WeekGame>, def: Ma
     if (x) {
       const game = games.get(x.player.t ?? ''); const chance = playChance(x);
       const d = game && def.get(`${game.opp}|${x.pos}`);
-      // A team expected to score 27 lifts its players a little; a defense wants its opponent held down.
-      const total = x.pos === 'DEF' ? (game?.oppImplied ? 45 - game.oppImplied : null) : game?.implied;
-      const env = total ? Math.min(1.15, Math.max(0.85, (total / 22.5) ** 0.4)) : 1;
       const played = !game || game.final ? 1 : chance;
-      const pts = game && chance ? x.form.proj * (d?.factor ?? 1) * env * played : 0;
+      const pts = game && chance ? x.form.proj * bend(x, game, def) * played : 0;
       line = { id, v: x, pts, low: Math.max(0, pts - 0.84 * x.form.sd), high: pts ? pts + 0.84 * x.form.sd : 0, game, oppRank: d?.rank, out: !game || chance < 0.5, why: !x.player.t ? 'No team' : !game ? 'Bye' : chance < 1 ? x.player.inj ?? 'Out' : '' };
     }
     memo.set(id, line);

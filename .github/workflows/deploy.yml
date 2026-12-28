@@ -29,7 +29,9 @@ jobs:
           path: public/data
           key: data-${{ hashFiles('scripts/*') }}-${{ steps.day.outputs.day }}
           restore-keys: data-${{ hashFiles('scripts/*') }}-
+      # Once a day this also collects new trades from Sleeper, which takes about four minutes.
       - run: npm run data
+        env: { COLLECT_TRADES: '1' }
       - run: npm test
       - run: npm run build
       # One commit, replaced each time, so the repository does not grow with every refresh.

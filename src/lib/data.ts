@@ -1,8 +1,8 @@
 import { signal } from '@preact/signals';
 
-export interface Meta { built: string; season: number; week: number; nextWeek: number | null; seasons: number[]; valueDate: string; dealer: boolean; warnings: string[] }
-/** n name, p position, t team, b birth date, y rookie year, g nflverse id, v1/v2 1QB/superflex market value, dd Dynasty Dealer value, d overall draft pick */
-export interface Player { n: string; p: string; t?: string; b?: string; y?: number; g?: string; st?: string; inj?: string; d?: number; fp?: string[]; v1?: number; v2?: number; dd?: number }
+export interface Meta { built: string; season: number; week: number; nextWeek: number | null; seasons: number[]; valueDate: string; dealer: boolean; trades?: number; warnings: string[] }
+/** n name, p position, t team, b birth date, y rookie year, g nflverse id, v1/v2 1QB/superflex market value, dd Dynasty Dealer value, m [1QB, superflex] price in completed trades, r experts' rest-of-season rank at the position from 0, d overall draft pick, o place in line on the depth chart from 0 */
+export interface Player { n: string; p: string; t?: string; b?: string; y?: number; g?: string; st?: string; inj?: string; d?: number; fp?: string[]; v1?: number; v2?: number; dd?: number; m?: [number, number]; r?: number; o?: number }
 export interface StatPlayer { id: string; n: string; p: string; b?: string; y?: number }
 export interface Game { week: number; type: string; date: string; time: string; home: string; away: string; hs: number | null; as: number | null; spread: number | null; total: number | null; roof: string; surface: string; temp: number | null; wind: number | null }
 export interface SeasonStats { season: number; players: StatPlayer[]; cols: { player: number[]; week: number[]; team: string[]; opp: string[]; post: number[] } & Record<string, number[] | string[]>; games: Game[] }
@@ -24,6 +24,8 @@ export const loadPlays = (s: number) => load<Plays>(`plays-${s}`);
 export interface History { weeks: string[]; players: Record<string, [number[], number[]]>; picks: Record<string, [number[], number[]]> }
 export interface Prospect { id: string; n: string; p: string; school: string; year: number; h: number; w: number; gp: number; s: Record<string, number>; score: number; pick: number }
 export interface Careers { players: StatPlayer[]; cols: { player: number[]; season: number[]; team: string[]; games: number[] } & Record<string, number[] | string[]>; missed: Record<string, [season: number, from: number, to: number, games: number, why: string][]>; missedSeasons: number[] }
+/** Next season's games. Empty until the schedule comes out. */
+export const loadNext = () => load<{ season: number; games: Game[] }>('next');
 export const loadCareers = () => load<Careers>('careers');
 export const loadHistory = () => load<History>('history');
 export const loadProspects = () => load<{ year: number; players: Prospect[] }>('prospects');

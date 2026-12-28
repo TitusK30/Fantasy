@@ -69,24 +69,24 @@ export interface Asset { id: string; name: string; value: number; pos: string }
 
 /**
  * Two good players do not equal one great one, because the great one takes a single lineup spot.
- * A p-norm prices that in: two 5,000s come to about 8,500, not 10,000.
+ * A p-norm prices that in: at 1.3, two 5,000s come to about 8,500, not 10,000. `star` comes from LeagueValues.
  */
 const PACKAGE = 1.3;
-export const packageValue = (vals: number[]) => vals.reduce((t, x) => t + Math.max(0, x) ** PACKAGE, 0) ** (1 / PACKAGE);
+export const packageValue = (vals: number[], star = PACKAGE) => vals.reduce((t, x) => t + Math.max(0, x) ** star, 0) ** (1 / star);
 /** The single asset that, added to the light side, evens a trade. */
-export const evenOut = (a: number[], b: number[]) => {
-  const gap = Math.abs(packageValue(a) ** PACKAGE - packageValue(b) ** PACKAGE);
-  return gap ** (1 / PACKAGE);
+export const evenOut = (a: number[], b: number[], star = PACKAGE) => {
+  const gap = Math.abs(packageValue(a, star) ** star - packageValue(b, star) ** star);
+  return gap ** (1 / star);
 };
 export interface Verdict { a: number; b: number; share: number; winner: 'a' | 'b' | null; label: string; needed: number }
 /** a and b are what each side RECEIVES. */
-export function judge(a: number[], b: number[]): Verdict {
-  const x = packageValue(a); const y = packageValue(b);
+export function judge(a: number[], b: number[], star = PACKAGE): Verdict {
+  const x = packageValue(a, star); const y = packageValue(b, star);
   const diff = (x - y) / (Math.max(x, y) || 1);
   const size = Math.abs(diff);
   return {
     a: Math.round(x), b: Math.round(y), share: x + y ? x / (x + y) : 0.5, winner: size < 0.05 ? null : diff > 0 ? 'a' : 'b',
-    label: size < 0.05 ? 'Fair trade' : size < 0.12 ? 'Slight edge' : size < 0.25 ? 'Clear edge' : 'Lopsided', needed: Math.round(evenOut(a, b)),
+    label: size < 0.05 ? 'Fair trade' : size < 0.12 ? 'Slight edge' : size < 0.25 ? 'Clear edge' : 'Lopsided', needed: Math.round(evenOut(a, b, star)),
   };
 }
 
@@ -113,10 +113,10 @@ export function tradeIdeas(me: Team, l: League, v: LeagueValues, limit = 12): Id
     const theirs = pool(partner); const theirBase = lineupPts(partner.players);
     const found: Idea[] = [];
     for (const get of [...theirs.map((x) => [x]), ...pairs(theirs)]) {
-      const gv = packageValue(get.map((x) => x.value));
+      const gv = packageValue(get.map((x) => x.value), v.star);
       for (const give of mySets) {
         if (give.length === 2 && get.length === 2) continue;
-        const pv = packageValue(give.map((x) => x.value));
+        const pv = packageValue(give.map((x) => x.value), v.star);
         const fairness = (gv - pv) / Math.max(gv, pv);
         if (Math.abs(fairness) > 0.07) continue;
         const swap = (roster: string[], out: typeof give, inn: typeof give) => lineupPts([...roster.filter((id) => !out.some((o) => o.id === id)), ...inn.map((x) => x.id)]);

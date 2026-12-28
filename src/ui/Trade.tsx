@@ -25,7 +25,7 @@ function Calculator() {
   const me = l.rosters.find((t) => t.id === l.myTeam);
   const partner = l.rosters.find((t) => t.id === partnerId.value);
   const gets = iGet.value.map(asset).filter((x) => !!x); const gives = iGive.value.map(asset).filter((x) => !!x);
-  const v = judge(gets.map((x) => x.value), gives.map((x) => x.value));
+  const v = judge(gets.map((x) => x.value), gives.map((x) => x.value), values.value.star);
   const both = gets.length > 0 && gives.length > 0; const any = gets.length > 0 || gives.length > 0;
   const hasOdds = !!week.value && week.value < (l.playoffs?.start ?? 15) && l.status === 'in_season'; const tab = after === 'odds' && !hasOdds ? 'lineups' : after;
   return (
@@ -141,7 +141,7 @@ function Pitch({ me, partner }: { me: Team; partner: Team }) {
   const gets = iGet.value.map(asset).filter((x) => !!x); const gives = iGive.value.map(asset).filter((x) => !!x);
   const weak = (id: number) => reports.value.find((r) => r.team.id === id)?.positions.filter((p) => p.z < -0.3 && !['K', 'DEF'].includes(p.pos)).sort((a, b) => a.z - b.z) ?? [];
   const theirs = weak(partner.id).find((p) => gives.some((g) => g.pos === p.pos)); const mine = weak(me.id).find((p) => gets.some((g) => g.pos === p.pos));
-  const verdict = judge(gets.map((x) => x.value), gives.map((x) => x.value));
+  const verdict = judge(gets.map((x) => x.value), gives.map((x) => x.value), values.value.star);
   const text = edit ?? pitch({
     to: partner.owner ?? partner.name, give: gives.map((g) => g.name.replace(/ \(.*\)$/, '')), get: gets.map((g) => g.name.replace(/ \(.*\)$/, '')), theirGain: impact(partner, real(iGet.value), real(iGive.value), l, v).delta,
     theirNeed: theirs && LONG[theirs.pos].toLowerCase(), iGiveNeed: !!theirs, myNeed: mine && LONG[mine.pos].toLowerCase(), fairness: (verdict.a - verdict.b) / Math.max(verdict.a, verdict.b, 1),
