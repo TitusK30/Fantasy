@@ -45,7 +45,7 @@ export function AskPage() {
   const trust = <><p>Answers come from Google’s Gemini, using this app’s data and the web. They can be wrong.</p><p>Questions go to Google with your free key, along with the league and team details needed to answer them. Google may use them to improve its products.</p></>;
   return (
     <>
-      <Hero title={chat ? 'Ask' : 'What do you want to know?'} right={chat ? <button class="pill" onClick={() => { current.value = null; }}><Icon n="plus" size={18} />New chat</button> : undefined}
+      <Hero title={chat ? 'Ask' : 'Ask anything'} right={chat ? <button class="pill" onClick={() => { current.value = null; }}><Icon n="plus" size={18} />New chat</button> : undefined}
         info={<>{trust}<button class="btn" onClick={() => { setKey(''); set(''); }}>Remove my key</button></>} />
       {!chat && <><div class="ideas">{ideas.slice(0, 4).map((x) => <button key={x} disabled={busy} onClick={() => send(x)}>{x}<Icon n="next" size={18} /></button>)}</div>
         {chats.value.length > 0 && <Panel flush title="Past chats"><More items={chats.value} first={4}>{(c) => <div key={c.id} class="prow"><button class="line" onClick={() => { current.value = c.id; }}><Icon n="ask" size={20} /><span class="clip">{c.messages[0]?.text}</span></button><button class="x" aria-label="Delete chat" onClick={() => save(chats.value.filter((x) => x.id !== c.id))}><Icon n="trash" size={19} /></button></div>}</More></Panel>}</>}
