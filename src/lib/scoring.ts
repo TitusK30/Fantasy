@@ -16,7 +16,7 @@ const isDef = (p: string) => p === 'DEF';
 const allowed = (lo: number, hi?: number) => between(['points_allowed'], lo, hi, isDef);
 const yards = (lo: number, hi?: number) => between(['yards_allowed'], lo, hi, isDef);
 // nflverse counts fumble-return touchdowns apart from other defensive ones.
-const defTd: Rule = (s) => s('def_tds') + (s('fumble_recovery_opp') ? s('fumble_recovery_tds') : 0);
+const defTd: Rule = (s) => s('def_tds') + (s('fumble_recovery_opp') || s('st_fum_rec') ? s('fumble_recovery_tds') : 0);
 const solo = ['def_tackles_solo', 'def_tackles_with_assist'];
 
 export const RULES: Record<string, Rule> = {
@@ -39,6 +39,7 @@ export const RULES: Record<string, Rule> = {
   fum: player('fumbles_total'), fum_lost: player('fumbles_lost_total'), fum_rec_td: player('fumble_recovery_tds'),
   st_td: player('special_teams_tds'), kr_yd: player('kickoff_return_yards'), pr_yd: player('punt_return_yards'),
   def_kr_yd: def('kickoff_return_yards'), def_pr_yd: def('punt_return_yards'),
+  st_fum_rec: player('st_fum_rec'), st_ff: player('st_ff'), def_st_fum_rec: def('st_fum_rec'), def_st_ff: def('st_ff'),
   fgm: sum('fg_made'), fgm_0_19: sum('fg_made_0_19'), fgm_20_29: sum('fg_made_20_29'), fgm_30_39: sum('fg_made_30_39'), fgm_40_49: sum('fg_made_40_49'),
   fgm_50_59: sum('fg_made_50_59'), fgm_60p: sum('fg_made_60_'), fgm_50p: sum('fg_made_50_59', 'fg_made_60_'), fgm_yds: sum('fg_made_distance'),
   fgmiss: (s) => s('fg_att') - s('fg_made'), fgmiss_0_19: sum('fg_missed_0_19'), fgmiss_20_29: sum('fg_missed_20_29'), fgmiss_30_39: sum('fg_missed_30_39'),

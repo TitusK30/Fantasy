@@ -1,7 +1,7 @@
 import { useMemo } from 'preact/hooks';
 import { loadHistory, loadStats, meta, players } from '../lib/data';
 import { pastTrades, type TradePiece } from '../lib/sleeper';
-import { gradeTrades, habits } from '../lib/tradehistory';
+import { dropUndone, gradeTrades, habits } from '../lib/tradehistory';
 import { league, user, values } from '../state';
 import { fmt, one, Name } from './bits';
 import { useLoad } from './load';
@@ -10,7 +10,7 @@ import { NeedTeam } from './Need';
 export function HistoryPage() {
   const l = league.value; const v = values.value; const synced = l.rosters.length > 0;
   const d = useLoad(synced ? async () => {
-    const [trades, h] = await Promise.all([pastTrades(l), loadHistory()]);
+    const [trades, h] = await Promise.all([pastTrades(l).then(dropUndone), loadHistory()]);
     const seasons = [...new Set(trades.map((t) => t.season))]; const from = Math.min(...seasons, meta.value!.season);
     return { trades, h, stats: await Promise.all(meta.value!.seasons.filter((s) => s >= from).map(loadStats)) };
   } : null, l.id);

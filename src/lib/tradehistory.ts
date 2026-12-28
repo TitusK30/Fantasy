@@ -18,6 +18,17 @@ export function priceOn(p: TradePiece, date: number, h: History, sf: boolean): n
   for (const y of years) for (const name of [`${y} Mid ${o}`, `${y} ${o}`, `${y} Pick ${p.pick.round}.06`]) { const v = h.picks[name]?.[k][w]; if (v) return v; }
   return 0;
 }
+/** Leaves out trades that were undone within a week, such as a mistake the commissioner reversed. */
+export function dropUndone(trades: PastTrade[]): PastTrade[] {
+  const things = (t: PastTrade, roster: number) => t.sides.filter((s) => s.roster === roster).flatMap((s) => s.got.map((g) => g.player ?? (g.pick ? `${g.pick.season}:${g.pick.round}:${g.pick.from}` : `$${g.faab}`))).sort().join();
+  const gone = new Set<PastTrade>();
+  for (const a of trades) for (const b of trades) {
+    if (gone.has(a) || gone.has(b) || a.sides.length !== 2 || b.sides.length !== 2 || b.date <= a.date || b.date - a.date > 7 * 864e5) continue;
+    const [x, y] = a.sides.map((s) => s.roster);
+    if (things(a, x) === things(b, y) && things(a, y) === things(b, x) && b.sides.some((s) => s.roster === x) && b.sides.some((s) => s.roster === y)) { gone.add(a); gone.add(b); }
+  }
+  return trades.filter((t) => !gone.has(t));
+}
 export interface SideResult { name: string; user?: string; got: { piece: TradePiece; then: number; now: number; pts: number }[]; then: number; now: number; pts: number; grade: string; share: number }
 export interface GradedTrade { t: PastTrade; sides: SideResult[]; by: 'value' | 'points' }
 const letter = (d: number) => (d >= 0.35 ? 'A+' : d >= 0.2 ? 'A' : d >= 0.08 ? 'B+' : d > -0.08 ? 'B' : d > -0.2 ? 'C' : d > -0.35 ? 'D' : 'F');
