@@ -6,6 +6,7 @@ import { compile } from './lib/scoring';
 import { simulate, type Odds, type SeasonInput } from './lib/season';
 import { bracket, findUser, loadLeague, matchups, nflState, seasonMatchups, userLeagues, type BracketGame, type Matchup, type User } from './lib/sleeper';
 import { defenses, live, projector, schedule, type Projector } from './lib/week';
+import type { Move } from './lib/tradefinder';
 import { defaultHorizon, leagueValues, type LeagueValues } from './lib/values';
 
 function stored<T>(key: string, initial: T) {
@@ -17,8 +18,8 @@ function stored<T>(key: string, initial: T) {
 }
 
 /* ---------- navigation ---------- */
-export type Tab = 'home' | 'trade' | 'team' | 'stats' | 'players';
-const TABS: Tab[] = ['home', 'trade', 'team', 'stats', 'players'];
+export type Tab = 'home' | 'trade' | 'team' | 'stats' | 'players' | 'ask';
+const TABS: Tab[] = ['home', 'trade', 'team', 'stats', 'players', 'ask'];
 const fromHash = () => { const [, t, s] = location.hash.split('/'); return { tab: TABS.includes(t as Tab) ? (t as Tab) : 'home', sub: s ?? '' }; };
 const route = signal(fromHash());
 export const tab = computed(() => route.value.tab);
@@ -28,6 +29,8 @@ addEventListener('hashchange', () => { route.value = fromHash(); scrollTo(0, 0);
 export const go = (t: Tab, s = '') => { location.hash = `/${t}${s ? `/${s}` : ''}`; };
 /** Sleeper id, or an nflverse id for players Sleeper does not list. */
 export const openPlayer = signal<string | null>(null);
+/** The full page for one player, at #/players/p-<id>. */
+export const goPlayer = (id: string) => { openPlayer.value = null; go('players', `p-${id}`); };
 
 /* ---------- leagues ---------- */
 export const user = stored<User | null>('user', null);
@@ -41,7 +44,7 @@ export const syncError = signal('');
 export const league = computed<League>(() => leagues.value.find((l) => l.id === activeId.value) ?? custom.value);
 export const horizon = computed(() => horizons.value[league.value.id] ?? defaultHorizon(league.value));
 export const setHorizon = (h: number) => { horizons.value = { ...horizons.value, [league.value.id]: h }; };
-export function selectLeague(id: string) { activeId.value = id; clearTrade(); teamView.value = null; }
+export function selectLeague(id: string) { activeId.value = id; clearTrade(); finding.value = null; teamView.value = null; }
 
 const memo = new WeakMap<League, { h: number; built: string; v: LeagueValues; r: TeamReport[] }>();
 export function evaluate(l: League, h = horizons.value[l.id] ?? defaultHorizon(l)) {
@@ -101,7 +104,11 @@ export function disconnect() { user.value = null; leagues.value = []; selectLeag
 export const partnerId = signal<number | null>(null);
 export const iGet = signal<string[]>([]);
 export const iGive = signal<string[]>([]);
-export function clearTrade() { iGet.value = []; iGive.value = []; partnerId.value = null; }
+export function clearTrade() { iGet.value = []; iGive.value = []; partnerId.value = null; threeTeams.value = null; threeMoves.value = []; }
+/** The player or pick the trade finder is built around: someone to land, or one of mine to shop. */
+export const finding = signal<{ id: string; mine: boolean } | null>(null);
+export const threeTeams = signal<number[] | null>(null);
+export const threeMoves = signal<Move[]>([]);
 
 /** In a custom league there are no owned picks, so ids carry the tier: "pick:2027:1:Early". */
 export function genericPicks(): Pick[] {

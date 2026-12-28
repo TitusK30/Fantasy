@@ -89,7 +89,7 @@ export function Scatter({ dots, xLabel, yLabel, fx, fy, series }: { dots: Dot[];
 const Legend = ({ names }: { names: string[] }) => <div class="legend">{names.map((n, i) => <span key={n}><i style={{ background: SERIES[i] }} />{n}</span>)}</div>;
 
 export interface Line { key: string; label: string; points: { x: number; y: number }[] }
-export function Lines({ lines, xText, fy, label }: { lines: Line[]; xText: (x: number) => string; fy: (v: number) => string; label: string }) {
+export function Lines({ lines, xText, fy, label, tip = xText }: { lines: Line[]; xText: (x: number) => string; fy: (v: number) => string; label: string; tip?: (x: number) => string }) {
   const [ref, w] = useWidth();
   const [at, setAt] = useState<number | null>(null);
   const h = 280; const m = { l: 44, r: 22, t: 24, b: 28 };
@@ -111,7 +111,7 @@ export function Lines({ lines, xText, fy, label }: { lines: Line[]; xText: (x: n
             {l.points.filter((p, k) => p.x === at || k === l.points.length - 1).map((p) => <circle key={p.x} class="dot" cx={X(p.x)} cy={Y(p.y)} r="4.5" fill={SERIES[i]} />)}</g>)}
           <text class="axis" x={m.l} y={14}>{label}</text>
         </svg>
-        {at !== null && <Tip w={w} t={{ x: X(at), y: m.t + 4, body: <><b>{xText(at)}</b>{lines.map((l, i) => { const p = l.points.find((q) => q.x === at); return <span key={l.key}><i style={{ background: SERIES[i] }} />{l.label}: {p ? fy(p.y) : '–'}</span>; })}</> }} />}
+        {at !== null && <Tip w={w} t={{ x: X(at), y: m.t + 4, body: <><b>{tip(at)}</b>{lines.map((l, i) => { const p = l.points.find((q) => q.x === at); return <span key={l.key}><i style={{ background: SERIES[i] }} />{l.label}: {p ? fy(p.y) : '–'}</span>; })}</> }} />}
       </div>
     </div>
   );

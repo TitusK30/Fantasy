@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { pickName } from '../lib/analysis';
 import { loadProspects, meta, type Prospect } from '../lib/data';
+import { rookieWeight } from '../lib/draft';
 import { league, reports, values } from '../state';
 import { cx, fmt, Name, nth, one, Pos, Segmented } from './bits';
 import { useLoad } from './load';
@@ -20,8 +21,7 @@ export function RookiesPage() {
   const need = new Map(report?.positions.map((p) => [p.pos, -p.z]) ?? []);
   const needs = report ? [...report.positions].filter((p) => ['QB', 'RB', 'WR', 'TE'].includes(p.pos)).sort((a, b) => a.z - b.z).slice(0, 2).map((p) => p.pos) : [];
   const mine = (report?.team.picks ?? []).filter((p) => p.season === Math.min(...report!.team.picks.map((x) => x.season)) && p.round <= 3);
-  // In a one-quarterback league, quarterbacks go much later than NFL teams take them.
-  const posWeight: Record<string, number> = { QB: v.superflex ? 0.75 : 0.35, RB: 1.25, WR: 1, TE: (l.scoring.bonus_rec_te ?? 0) > 0 ? 0.85 : 0.7 };
+  const posWeight = rookieWeight(l, v);
   const worth = (p: Prospect) => (posWeight[p.p] / Math.sqrt(p.pick)) * (order === 'fit' ? 1 + 0.25 * Math.max(-1, Math.min(2, need.get(p.p) ?? 0)) : 1);
   // Once the market prices the new class, its prices are better than anything built from college numbers.
   const market = v.list.filter((x) => x.player.y === (cls === 'next' ? season + 1 : season) && x.dynasty > 0).sort((a, b) => b.dynasty * (order === 'fit' ? 1 + 0.25 * Math.max(-1, Math.min(2, need.get(b.pos) ?? 0)) : 1) - a.dynasty * (order === 'fit' ? 1 + 0.25 * Math.max(-1, Math.min(2, need.get(a.pos) ?? 0)) : 1));
