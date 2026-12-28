@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'preact/hooks';
-import { meta } from '../lib/data';
+import { useState } from 'preact/hooks';
 import { customLeague, describe, isSuperflex, type League } from '../lib/league';
 import { SLOT_NAMES, SLOTS } from '../lib/lineup';
 import { unsupported, type Scoring } from '../lib/scoring';
-import { matchups, type Matchup } from '../lib/sleeper';
 import { activeId, connect, custom, disconnect, evaluate, go, league, leagues, reports, selectLeague, sync, syncError, syncing, teamView, user } from '../state';
 import { cx, fmt, Num, one, Pick, Segmented } from './bits';
 
@@ -19,7 +17,7 @@ export function LeaguesPage() {
         {leagues.value.map((x) => <LeagueCard key={x.id} l={x} />)}
         <LeagueCard l={custom.value} />
       </div>
-      {l.id === 'custom' ? <Editor /> : <><Scoreboard key={l.id} l={l} /><Standings l={l} /><Settings l={l} /></>}
+      {l.id === 'custom' ? <Editor /> : <><Standings l={l} /><Settings l={l} /></>}
       {user.value && <p class="note">Signed in as {user.value.display_name}. <button class="link" onClick={disconnect}>Use another username</button></p>}
     </>
   );
@@ -47,29 +45,6 @@ function LeagueCard({ l }: { l: League }) {
       <span class="grow"><b>{l.name}</b><small>{describe(l).slice(0, 4).join(' · ')}</small></span>
       {mine && <span class="grade">{mine.grade}</span>}
     </button>
-  );
-}
-
-function Scoreboard({ l }: { l: League }) {
-  const [games, setGames] = useState<Matchup[] | null>(null);
-  const week = meta.value?.nextWeek;
-  useEffect(() => {
-    if (!week) return;
-    const pull = () => { if (!document.hidden) matchups(l.id, week).then(setGames, () => {}); };
-    pull();
-    const t = setInterval(pull, 60000);
-    return () => clearInterval(t);
-  }, [l.id, week]);
-  const me = games?.find((g) => g.roster_id === l.myTeam);
-  const opp = me?.matchup_id ? games!.find((g) => g.matchup_id === me.matchup_id && g !== me) : undefined;
-  if (!me || !opp) return null;
-  const name = (id: number) => l.rosters.find((t) => t.id === id)?.name ?? '';
-  return (
-    <section class="card score">
-      <h2>Week {week}</h2>
-      <div class="score-row"><span>{name(me.roster_id)}</span><b class="big">{(me.points ?? 0).toFixed(2)}</b></div>
-      <div class="score-row"><span>{name(opp.roster_id)}</span><b class="big">{(opp.points ?? 0).toFixed(2)}</b></div>
-    </section>
   );
 }
 

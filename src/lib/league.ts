@@ -4,10 +4,12 @@ import { SLOTS, starters } from './lineup';
 
 export type LeagueType = 'redraft' | 'keeper' | 'dynasty';
 export interface Pick { id: string; season: number; round: number; from: number; tier: 'Early' | 'Mid' | 'Late' }
-export interface Team { id: number; userId?: string; name: string; owner?: string; avatar?: string; players: string[]; taxi: string[]; reserve: string[]; picks: Pick[]; wins: number; losses: number; ties: number; pf: number }
+export interface Team { id: number; userId?: string; name: string; owner?: string; avatar?: string; players: string[]; taxi: string[]; reserve: string[]; picks: Pick[]; wins: number; losses: number; ties: number; pf: number; starters?: string[]; division?: number }
 export interface League {
   id: string; name: string; season: number; status?: string; teams: number; type: LeagueType; bestBall: boolean;
   slots: string[]; scoring: Scoring; rosters: Team[]; myTeam?: number; draftRounds: number; synced?: number;
+  /** Season structure. Absent on custom leagues and on copies saved by older versions of the app. */
+  playoffs?: { start: number; teams: number; roundType: number }; median?: boolean; divisions?: number; deadline?: number; previous?: string;
 }
 
 export function customLeague(over: Partial<League> = {}): League {

@@ -11,32 +11,37 @@
 import { players as allPlayers, type Player, type SeasonStats } from './data';
 import { isSuperflex, type League, type Pick } from './league';
 import { bestLineup, SLOTS, starters, type Candidate } from './lineup';
-import { compile, isIdp, preset, type Scoring } from './scoring';
+import { compile, expectedRow, isIdp, preset, type Scoring } from './scoring';
 
-export interface Form { proj: number; ppg: number; games: number; lastPpg: number; lastGames: number }
+/** One regular-season game: points scored, and points an average player gets from the same chances. season 0 is this one. */
+export interface GameLine { season: number; week: number; pts: number; exp: number }
+/** implied is what players at this market price tend to score; sd is the week-to-week spread. */
+export interface Form { proj: number; ppg: number; games: number; lastPpg: number; lastGames: number; implied: number; sd: number; log: GameLine[] }
 export interface Valued { id: string; player: Player; pos: string; eligible: string[]; form: Form; value: number; dynasty: number; season: number; adj: number; rank: number; posRank: number }
 export interface LeagueValues { list: Valued[]; byId: Map<string, Valued>; pick: (p: Pick) => number; replacement: Record<string, number>; superflex: boolean; horizon: number }
 
 export const defaultHorizon = (l: League) => (l.type === 'dynasty' ? 0.85 : l.type === 'keeper' ? 0.5 : 0);
 export const eligible = (p: Player) => p.fp ?? [p.p];
+const NO_FORM: Form = { proj: 0, ppg: 0, games: 0, lastPpg: 0, lastGames: 0, implied: 0, sd: 0, log: [] };
 const DECAY = 0.93; // each game back counts 7% less
 const LAST_SEASON = 0.35;
 const PRIOR_GAMES = 3;
 
 function forms(scoring: Scoring, recent: SeasonStats[], pool: Record<string, Player>): Map<string, Form> {
   const rule = compile(scoring);
-  const games = new Map<string, { pts: number; season: number; week: number }[]>();
+  const games = new Map<string, GameLine[]>();
   recent.forEach((s, si) => {
     const c = s.cols;
     let i = 0;
     const get = (col: string) => ((c[col] as number[] | undefined)?.[i] ?? 0);
+    const chances = expectedRow(get);
     for (i = 0; i < c.player.length; i++) {
       if (c.post[i]) continue;
       const p = s.players[c.player[i]];
       const pts = rule(get, p.p);
       let g = games.get(p.id);
       if (!g) games.set(p.id, (g = []));
-      g.push({ pts, season: si, week: c.week[i] });
+      g.push({ pts, exp: rule(chances, p.p), season: si, week: c.week[i] });
     }
   });
   const raw = new Map<string, { w: number; wp: number; f: Form }>();
@@ -46,7 +51,10 @@ function forms(scoring: Scoring, recent: SeasonStats[], pool: Record<string, Pla
     g.forEach((x, i) => { const k = DECAY ** i * (x.season ? LAST_SEASON : 1); w += k; wp += k * x.pts; });
     const avg = (si: number) => { const x = g.filter((y) => y.season === si); return { n: x.length, a: x.length ? x.reduce((t, y) => t + y.pts, 0) / x.length : 0 }; };
     const now = avg(0); const last = avg(1);
-    raw.set(id, { w, wp, f: { proj: 0, ppg: now.a, games: now.n, lastPpg: last.a, lastGames: last.n } });
+    const mean = g.reduce((t, x) => t + x.pts, 0) / g.length;
+    // Few games say little about spread, so start from a typical 45% of the average.
+    const sd = Math.sqrt((g.reduce((t, x) => t + (x.pts - mean) ** 2, 0) + 4 * (0.45 * mean) ** 2) / (g.length + 4));
+    raw.set(id, { w, wp, f: { proj: 0, ppg: now.a, games: now.n, lastPpg: last.a, lastGames: last.n, implied: 0, sd, log: g } });
   }
   // Small samples lean on the market: the 10th-priced receiver is expected to score like a 10th-best receiver.
   const out = new Map<string, Form>();
@@ -61,8 +69,8 @@ function forms(scoring: Scoring, recent: SeasonStats[], pool: Record<string, Pla
       const r = raw.get(p.g ?? '');
       const mr = rank.get(id);
       const prior = mr === undefined ? floor : (avgs[mr] ?? floor) * 0.85;
-      if (!r && mr === undefined) { out.set(id, { proj: 0, ppg: 0, games: 0, lastPpg: 0, lastGames: 0 }); continue; }
-      out.set(id, { ...(r?.f ?? { ppg: 0, games: 0, lastPpg: 0, lastGames: 0 }), proj: Math.max(0, ((r?.wp ?? 0) + PRIOR_GAMES * prior) / ((r?.w ?? 0) + PRIOR_GAMES)) });
+      if (!r && mr === undefined) { out.set(id, NO_FORM); continue; }
+      out.set(id, { ...(r?.f ?? { ...NO_FORM, sd: prior * 0.5 }), implied: prior, proj: Math.max(0, ((r?.wp ?? 0) + PRIOR_GAMES * prior) / ((r?.w ?? 0) + PRIOR_GAMES)) });
     }
   }
   return out;

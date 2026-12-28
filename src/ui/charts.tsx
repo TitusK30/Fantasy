@@ -97,7 +97,7 @@ export function Lines({ lines, xText, fy, label }: { lines: Line[]; xText: (x: n
   const ys = lines.flatMap((l) => l.points.map((p) => p.y));
   const y0 = Math.min(0, ...ys); const y1 = Math.max(...ys, y0 + 1) * 1.05;
   const X = (v: number) => m.l + (xs.length > 1 ? (v - xs[0]) / (xs.at(-1)! - xs[0]) : 0.5) * (w - m.l - m.r); const Y = (v: number) => h - m.b - ((v - y0) / (y1 - y0)) * (h - m.t - m.b);
-  const every = Math.ceil(xs.length / Math.floor((w - 60) / 34));
+  const every = Math.ceil(xs.length / Math.floor((w - 60) / (xText(xs[0]).length > 5 ? 56 : 34)));
   const move = (e: PointerEvent) => { const px = e.clientX - ref.current!.getBoundingClientRect().left; setAt(xs.reduce((a, b) => (Math.abs(X(b) - px) < Math.abs(X(a) - px) ? b : a), xs[0])); };
   return (
     <div class="chart" ref={ref} onPointerLeave={() => setAt(null)}>

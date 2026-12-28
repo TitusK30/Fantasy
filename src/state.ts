@@ -3,7 +3,9 @@ import { analyze, pickName, type TeamReport } from './lib/analysis';
 import { meta, picks, players, recent } from './lib/data';
 import { customLeague, type League, type Pick } from './lib/league';
 import { compile } from './lib/scoring';
-import { findUser, loadLeague, nflState, userLeagues, type User } from './lib/sleeper';
+import { simulate, type Odds, type SeasonInput } from './lib/season';
+import { bracket, findUser, loadLeague, matchups, nflState, seasonMatchups, userLeagues, type BracketGame, type Matchup, type User } from './lib/sleeper';
+import { defenses, live, projector, schedule, type Projector } from './lib/week';
 import { defaultHorizon, leagueValues, type LeagueValues } from './lib/values';
 
 function stored<T>(key: string, initial: T) {
@@ -15,12 +17,15 @@ function stored<T>(key: string, initial: T) {
 }
 
 /* ---------- navigation ---------- */
-export type Tab = 'leagues' | 'trade' | 'team' | 'stats' | 'players';
-const TABS: Tab[] = ['leagues', 'trade', 'team', 'stats', 'players'];
-const fromHash = () => { const h = location.hash.slice(2) as Tab; return TABS.includes(h) ? h : 'leagues'; };
-export const tab = signal<Tab>(fromHash());
-addEventListener('hashchange', () => { tab.value = fromHash(); scrollTo(0, 0); });
-export const go = (t: Tab) => { location.hash = `/${t}`; };
+export type Tab = 'home' | 'trade' | 'team' | 'stats' | 'players';
+const TABS: Tab[] = ['home', 'trade', 'team', 'stats', 'players'];
+const fromHash = () => { const [, t, s] = location.hash.split('/'); return { tab: TABS.includes(t as Tab) ? (t as Tab) : 'home', sub: s ?? '' }; };
+const route = signal(fromHash());
+export const tab = computed(() => route.value.tab);
+/** Section within a tab, such as #/team/waivers. Empty means the tab's first section. */
+export const sub = computed(() => route.value.sub);
+addEventListener('hashchange', () => { route.value = fromHash(); scrollTo(0, 0); });
+export const go = (t: Tab, s = '') => { location.hash = `/${t}${s ? `/${s}` : ''}`; };
 /** Sleeper id, or an nflverse id for players Sleeper does not list. */
 export const openPlayer = signal<string | null>(null);
 
@@ -86,7 +91,8 @@ export async function sync() {
 }
 export function syncIfOld() {
   const oldest = Math.min(...leagues.value.map((l) => l.synced ?? 0));
-  if (user.value && !syncing.value && Date.now() - oldest > 5 * 60e3) void sync();
+  // Copies saved by the first version have no season structure, so refresh those right away.
+  if (user.value && !syncing.value && (Date.now() - oldest > 5 * 60e3 || leagues.value.some((l) => !l.playoffs))) void sync();
 }
 export function disconnect() { user.value = null; leagues.value = []; selectLeague('custom'); }
 
@@ -111,4 +117,44 @@ export function asset(id: string): AssetView | null {
   }
   const v = values.value.byId.get(id);
   return v ? { id, name: v.player.n, sub: [v.player.t || 'Free agent', `${v.form.proj.toFixed(1)} pts/g`].join(', '), value: v.value, pos: v.pos, pick: false } : null;
+}
+
+/* ---------- this week ---------- */
+export const week = computed(() => meta.value?.nextWeek ?? null);
+const weekMemo = new WeakMap<LeagueValues, Map<number, Projector>>();
+export function weekly(l: League, w: number): Projector {
+  const { v } = evaluate(l);
+  let m = weekMemo.get(v); if (!m) weekMemo.set(v, (m = new Map()));
+  let p = m.get(w); if (!p) m.set(w, (p = projector(v, schedule(recent.value[0].games, w), defenses(recent.value[0], l))));
+  return p;
+}
+export const scores = signal<Record<string, Matchup[]>>({});
+export async function pullScores(ls: League[]) {
+  const w = week.value; if (!w) return;
+  await Promise.all(ls.filter((l) => l.rosters.length).map((l) => matchups(l.id, w).then((m) => { if (m) scores.value = { ...scores.value, [l.id]: m }; }, () => {})));
+}
+export const setLineup = (l: League) => {
+  const now = scores.value[l.id]?.find((m) => m.roster_id === l.myTeam)?.starters;
+  return now?.length ? now : l.rosters.find((t) => t.id === l.myTeam)?.starters ?? [];
+};
+
+/* ---------- season odds ---------- */
+const seasons = new Map<string, Promise<{ weeks: Matchup[][]; bracket: BracketGame[] | null }>>();
+export function seasonOf(l: League) {
+  const key = `${l.id}|${l.synced}`;
+  if (!seasons.has(key)) {
+    const p = Promise.all([seasonMatchups(l.id, Math.max(week.value ?? 1, (l.playoffs?.start ?? 15) - 1)), bracket(l.id)]).then(([weeks, b]) => ({ weeks, bracket: b }));
+    p.catch(() => seasons.delete(key)); seasons.set(key, p);
+  }
+  return seasons.get(key)!;
+}
+/** Odds for everyone, optionally as if some teams' lineups had changed by a number of points. */
+export function odds(l: League, data: { weeks: Matchup[][]; bracket: BracketGame[] | null }, change: Map<number, number> = new Map()): Map<number, Odds> {
+  const w = week.value!; const p = weekly(l, w);
+  const now = data.weeks[w - 1] ?? [];
+  const input: SeasonInput = {
+    league: l, ...data, week: w, strength: new Map(evaluate(l).r.map((r) => [r.team.id, r.points + (change.get(r.team.id) ?? 0)])),
+    live: new Map(now.filter((m) => m.starters?.length).map((m) => { const x = live(m, p); return [m.roster_id, { projected: x.projected + (change.get(m.roster_id) ?? 0), variance: x.variance }]; })),
+  };
+  return simulate(input);
 }

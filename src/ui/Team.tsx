@@ -1,15 +1,21 @@
 import type { TeamReport } from '../lib/analysis';
 import { SLOT_NAMES } from '../lib/lineup';
-import { asset, go, league, partnerId, reports, teamView, values } from '../state';
-import { cx, fmt, Name, nth, one, Pick, Pos } from './bits';
+import { asset, go, league, partnerId, reports, sub, teamView, values } from '../state';
+import { LineupPage } from './Lineup';
+import { LONG } from './names';
+import { OutlookPage } from './Outlook';
+import { WaiversPage } from './Waivers';
+import { cx, fmt, Name, nth, one, Pick, Pos, Sections } from './bits';
 import { Strengths } from './charts';
 import { Horizon, Ideas } from './Trade';
 
-const LONG: Record<string, string> = { QB: 'Quarterback', RB: 'Running back', WR: 'Wide receiver', TE: 'Tight end', K: 'Kicker', DEF: 'Defense', DL: 'Defensive line', LB: 'Linebacker', DB: 'Defensive back' };
-
 export function TeamPage() {
+  return <><Sections tab="team" items={[['grade', 'Grade'], ['lineup', 'Start/sit'], ['waivers', 'Waivers'], ['outlook', 'Outlook']]} />{sub.value === 'lineup' ? <LineupPage /> : sub.value === 'waivers' ? <WaiversPage /> : sub.value === 'outlook' ? <OutlookPage /> : <Grade />}</>;
+}
+
+function Grade() {
   const l = league.value; const all = reports.value;
-  if (!all.length) return <><h1>Team analyzer</h1><section class="card"><p>Team grades compare every roster in a league, so they need a synced Sleeper league.</p><button class="btn primary" onClick={() => go('leagues')}>Connect Sleeper</button></section></>;
+  if (!all.length) return <><h1>Team analyzer</h1><section class="card"><p>Team grades compare every roster in a league, so they need a synced Sleeper league.</p><button class="btn primary" onClick={() => go('home', 'leagues')}>Connect Sleeper</button></section></>;
   const r = all.find((x) => x.team.id === (teamView.value ?? l.myTeam)) ?? all[0];
   const n = all.length; const v = values.value;
   const mine = r.team.id === l.myTeam;

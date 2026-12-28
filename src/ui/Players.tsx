@@ -1,11 +1,16 @@
 import { useMemo, useState } from 'preact/hooks';
 import { age, meta } from '../lib/data';
-import { league, values } from '../state';
-import { cx, fmt, Name, one, Pos, Segmented } from './bits';
+import { league, sub, values } from '../state';
+import { cx, fmt, Name, one, Pos, Sections, Segmented } from './bits';
+import { RookiesPage } from './Rookies';
 import { Credit, Horizon } from './Trade';
 
 const ALL = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'];
 export function PlayersPage() {
+  return <><Sections tab="players" items={[['rank', 'Rankings'], ['rookies', 'Rookie board']]} />{sub.value === 'rookies' ? <RookiesPage /> : <Rankings />}</>;
+}
+
+function Rankings() {
   const l = league.value; const v = values.value;
   const [pos, setPos] = useState('');
   const [q, setQ] = useState('');

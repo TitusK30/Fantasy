@@ -1,0 +1,1 @@
+export const LONG: Record<string, string> = { QB: 'Quarterback', RB: 'Running back', WR: 'Wide receiver', TE: 'Tight end', K: 'Kicker', DEF: 'Defense', DL: 'Defensive line', LB: 'Linebacker', DB: 'Defensive back' };

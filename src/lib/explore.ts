@@ -1,6 +1,6 @@
 /** The stats explorer's engine: filter weekly rows (or single plays), group them, and compute any stat. */
 import { loadPlays, loadStats, type Game, type Plays, type SeasonStats, type StatPlayer } from './data';
-import type { Rule } from './scoring';
+import { expectedRow, type Rule } from './scoring';
 
 /* ---------- stat catalog ---------- */
 type Sum = (col: string) => number;
@@ -20,6 +20,8 @@ STATS.push({ id: 'fp_max', label: 'Best game', short: 'BEST', group, dec: 1, rat
 rate('boom', 'Games with 20+ points', '20+ %', ['boom'], ['games'], 0, true);
 rate('bust', 'Games under 8 points', '<8 %', ['bust'], ['games'], 0, true);
 STATS.push({ id: 'fp_opp', label: 'Fantasy points per opportunity', short: 'FP/OPP', group, dec: 2, rate: true, deps: ['fpts', 'targets', 'carries', 'attempts'], fn: (s) => div(s('fpts'), s('targets') + s('carries') + s('attempts')) });
+STATS.push({ id: 'xfppg', label: 'Expected points per game, from usage', short: 'XFP/G', group, dec: 1, rate: true, deps: ['xfpts', 'games'], fn: (s) => div(s('xfpts'), s('games')) });
+STATS.push({ id: 'fpoe', label: 'Points over expected per game', short: 'FPOE/G', group, dec: 1, rate: true, deps: ['fpts', 'xfpts', 'games'], fn: (s) => div(s('fpts') - s('xfpts'), s('games')) });
 STATS.push({ id: 'games', label: 'Games', short: 'G', group, dec: 0, rate: true, deps: ['games'], fn: (s) => s('games') });
 group = 'Usage';
 rate('snap_pct', 'Offensive snap share', 'SNAP %', ['offense_snaps'], ['team_snaps'], 0, true);
@@ -183,11 +185,12 @@ export function aggregate(tables: Table[], q: Query, ctx: Context, playMode: boo
   const names = q.names.map((n) => n.toLowerCase());
   const groups = new Map<string, { sums: Map<string, number>; r: Omit<Result, 'sum' | 'value' | 'games'>; weeks: Set<string>; last: number }>();
   // Only add up columns some stat uses.
-  const need = [...new Set(STATS.flatMap((s) => s.deps))].filter((d) => !['games', 'fpts', 'fpts_sq', 'fpts_max', 'boom', 'bust'].includes(d));
+  const need = [...new Set(STATS.flatMap((s) => s.deps))].filter((d) => !['games', 'fpts', 'xfpts', 'fpts_sq', 'fpts_max', 'boom', 'bust'].includes(d));
   const teamUnit = q.unit === 'team' || q.unit === 'against';
   for (const t of tables) {
     let i = 0;
     const get: Sum = (c) => t.col(c)?.[i] ?? 0;
+    const chances = expectedRow(get);
     const cols = need.map((c) => [c, t.col(c)] as const).filter((x) => x[1]);
     const okPlayer = t.players.map((p) => {
       if (q.pos.length && !q.pos.includes(p.p)) return false;
@@ -234,7 +237,7 @@ export function aggregate(tables: Table[], q: Query, ctx: Context, playMode: boo
       const add = (c: string, v: number) => { if (v) g.sums.set(c, (g.sums.get(c) ?? 0) + v); };
       for (const [c, a] of cols) add(c, a![i]);
       const pts = ctx.rule(get, p.p);
-      add('fpts', pts); add('fpts_sq', pts * pts); add('boom', +(pts >= 20)); add('bust', +(pts < 8));
+      add('fpts', pts); add('xfpts', ctx.rule(chances, p.p)); add('fpts_sq', pts * pts); add('boom', +(pts >= 20)); add('bust', +(pts < 8));
       g.sums.set('fpts_max', Math.max(g.sums.get('fpts_max') ?? -Infinity, pts));
     }
   }
