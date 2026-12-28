@@ -24,7 +24,7 @@ export function LineupPage() {
   const change = !l.bestBall && plan.swaps.length > 0 && plan.gain > 0.3; const last = 18;
   return (
     <>
-      <Hero title="Start or sit" back="team" info={<><p>These are our own estimates, not Sleeper’s projections.</p><p>They use recent scoring, how many points the opponent gives up to the position, the betting line and injuries.</p><p>The small range under a projection covers about 6 in 10 games. Finished games show the real score.</p></>}>
+      <Hero title="Start or sit" back="team" info={<><p>These are our own estimates, not Sleeper’s projections.</p><p>They use recent scoring, how many points the opponent gives up to the position, the betting line and injuries.</p><p><b>Easy</b> and <b>Tough</b> describe how many points the opponent allows to that position.</p><p>The small range under a projection covers about 6 in 10 games. Finished games show the real score.</p></>}>
         <Figures items={[['Our estimate for your best lineup', one(sum(plan.seats.map((s) => s.best)))], ...(change ? [['You’d gain', signed(plan.gain)] as [string, string]] : [])]} />
         {now < last && <Segmented label="Week" value={ahead} onChange={setAhead} options={[['now', `Week ${now}`], ['next', `Week ${now + 1}`]]} />}
       </Hero>
@@ -42,7 +42,7 @@ export function LineupPage() {
 
 function Line({ x, slot, isNew, actual }: { x: WeekLine; actual?: number; slot?: string; isNew?: boolean }) {
   const g = x.game; const n = x.oppRank;
-  const status = !g ? x.why || 'No game' : g.final ? 'Final' : locked(g) ? 'Playing now' : x.out && x.why ? x.why : n ? (n <= 10 ? 'Good matchup' : n >= 23 ? 'Tough matchup' : 'Average matchup') : '';
+  const status = !g ? x.why || 'No game' : g.final ? 'Final' : locked(g) ? 'Live' : x.out && x.why ? x.why : n ? (n <= 10 ? 'Easy' : n >= 23 ? 'Tough' : '') : '';
   return <Row id={x.id} pos={x.v.pos} name={x.v.player.n} inj={x.v.player.inj} tag={isNew ? 'Move in' : undefined} dim={x.out && actual === undefined} lead={slot && slotName(slot)} meta={join(g && `${g.home ? 'vs' : 'at'} ${g.opp}`, status)}
     big={one(actual ?? x.pts)} small={actual !== undefined ? 'scored' : x.pts > 0 ? `${Math.round(x.low)} to ${Math.round(x.high)}` : undefined} />;
 }

@@ -75,7 +75,7 @@ footer { color: var(--ink2); font-size: 13px; text-align: center; padding: 8px 0
 .prow-in .grow { display: flex; flex-direction: column; gap: 2px; } .prow-in small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who { display: flex; align-items: center; gap: 6px; min-width: 0; } .who > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .num { flex: none; text-align: right; font-variant-numeric: tabular-nums; } .num b { display: block; font: 700 21px/1.1 var(--display); } .num small { display: block; }
-.lead { flex: none; width: 24px; text-align: center; color: var(--ink2); font: 600 17px var(--display); margin-right: -4px; } .lead.slot { width: 38px; font-size: 16px; text-align: left; margin-right: -6px; }
+.lead { flex: none; width: 24px; text-align: center; color: var(--ink2); font: 600 17px var(--display); margin-right: -4px; } .lead.slot { width: 36px; font-size: 16px; text-align: left; margin-right: -6px; }
 .mine { background: linear-gradient(90deg, color-mix(in srgb, var(--go) 14%, transparent), transparent 70%); } .dim .prow-in { opacity: .55; } .picked { background: color-mix(in srgb, var(--go) 13%, transparent); }
 .tag { flex: none; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 8px; color: var(--good); background: color-mix(in srgb, var(--good) 13%, transparent); }
 .hurt { flex: none; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 7px; color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); position: relative; }
