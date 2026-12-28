@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { converse, lookUp, MODELS, setKey, type Tool } from '../src/lib/gemini';
-// @ts-expect-error plain script without types
-import { parseFeed } from '../scripts/news.mjs';
 
 interface Sent { url: string; body: { contents: { role: string; parts: Record<string, unknown>[] }[]; tools: Record<string, unknown>[] }; key: string }
 let sent: Sent[]; let replies: ((s: Sent) => [number, unknown])[];
@@ -50,8 +48,4 @@ describe('the web', () => {
     replies = [() => [404, {}], () => [200, { candidates: [{ content: { parts: [{ text: 'I think…' }] }, urlContextMetadata: { urlMetadata: [{ retrievedUrl: 'https://x.com', urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_ERROR' }] } }] }]];
     expect(await lookUp('q')).toBeNull();
   });
-});
-it('reads the headlines feed', () => {
-  const item = (link: string) => `<item><title><![CDATA[Bills' Moore returns & scores]]></title><description>He&#39;s back</description><link>${link}</link><pubDate>Sat, 26 Dec 2026 01:21:09 EST</pubDate></item>`;
-  expect(parseFeed(`<rss><channel><title>ESPN</title>${item('https://www.espn.com/nfl/story/_/id/1/a')}${item('https://evil.example/espn.com/')}</channel></rss>`)).toEqual([{ t: "Bills' Moore returns & scores", d: "He's back", u: 'https://www.espn.com/nfl/story/_/id/1/a', at: Date.UTC(2026, 11, 26, 6, 21, 9) }]);
 });

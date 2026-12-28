@@ -3,7 +3,6 @@
  *   nflverse        weekly stats, snaps, play-by-play, rosters, injuries, schedule
  *   DynastyProcess  1QB and superflex dynasty values, pick values, player id map
  *   Dynasty Dealer  trade-based values (optional: the build carries on without it)
- *   ESPN            NFL headlines feed (optional)
  *   Sleeper         player names for ids nobody else maps (optional, once a day)
  *
  * Usage: node scripts/build-data.mjs [outDir] [firstSeason]
@@ -17,7 +16,6 @@ import { readCsv } from './csv.mjs';
 import { passBucket, runBucket } from './expected.mjs';
 import { buildCareers } from './careers.mjs';
 import { buildHistory } from './history.mjs';
-import { buildNews } from './news.mjs';
 import { buildProspects } from './prospects.mjs';
 
 const EXPECTED = JSON.parse(readFileSync(new URL('./expected.json', import.meta.url), 'utf8'));
@@ -368,7 +366,6 @@ for (const [id, p] of Object.entries(players)) if (!p.v1 && !p.dd && !p.st && !r
 try { await buildHistory(OUT, current, fpToSleeper, players); } catch (e) { warnings.push(`value history: ${e.message}`); }
 try { warnings.push(...await buildCareers(OUT, seasons, current, (group, file) => download(`${NFLVERSE}/${group}/${file}`))); } catch (e) { warnings.push(`careers: ${e.message}`); }
 try { await buildProspects(OUT, current, download); } catch (e) { warnings.push(`prospects: ${e.message}`); }
-try { await buildNews(OUT, get); } catch (e) { warnings.push(`headlines: ${e.message}`); }
 write('players.json', { players, picks });
 write('meta.json', { built: new Date().toISOString(), season: current, week: lastWeek, nextWeek: upcoming.length ? Math.min(...upcoming) : null, seasons: seasons.sort((a, b) => b - a), valueDate, dealer, warnings });
 rmSync(tmp, { recursive: true, force: true });
