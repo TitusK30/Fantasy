@@ -98,7 +98,7 @@ export function learn(trades, history, players, today = day(Date.now())) {
     const side = (ids) => ids.map((id) => {
       let price = 0; const on = [];
       if (id.includes(':')) {
-        const [year, round] = id.split(':').map(Number); const r = Math.min(4, round); const ahead = Math.min(3, Math.max(0, year - Number(d.slice(0, 4))));
+        const [year, round] = id.split(':').map(Number); const r = Math.min(4, round); const ahead = draftsAway(year, d);
         for (const n of pickNames(year, round)) { price = history.picks[n]?.[sf][w] ?? 0; if (price) break; }
         on.push([param(`pick|${sf}|${r}`, 10), 1], [param(`year|${r}|${ahead}`, 10), 1], [param(`asset|${r}+${ahead}|${sf}`, 3), 1]);
       } else {
@@ -131,6 +131,9 @@ export function learn(trades, history, players, today = day(Date.now())) {
   return { get: (k) => (index.has(k) ? q[index.get(k)] : 0), used: rows.length };
 }
 
+/** Drafts between a date and the one a pick belongs to: 0 for the next draft, -1 for one just held. Rookie drafts are in May. */
+export const draftsAway = (year, date) => Math.min(3, Math.max(-1, year - Number(date.slice(0, 4)) - (Number(date.slice(5, 7)) > 5 ? 1 : 0)));
+
 /** A listed price turned into what the player or pick really trades for. */
 export const lift = (price, x) => (price > 0 ? (price + FLOOR * Math.min(1, price / 60)) * Math.exp(x) : 0);
 
@@ -159,7 +162,7 @@ export async function buildMarket(out, history, players, picks, seedPath, orderK
   for (const [id, p] of Object.entries(players)) if (POSITIONS.includes(p.p) && (p.v1 || p.v2)) next.players[id] = [0, 1].map((sf) => lift((sf ? p.v2 : p.v1) ?? 0, fit.get(`pos|${sf}|${p.p}`) + fit.get(`asset|${id}|${sf}`)));
   for (const [name, v] of Object.entries(picks)) {
     const m = /^(\d{4}) (?:(?:Early|Mid|Late) )?(\d)(?:st|nd|rd|th)$/.exec(name) ?? /^(\d{4}) Pick (\d)\./.exec(name); if (!m) continue;
-    const r = Math.min(4, Number(m[2])); const ahead = Math.min(3, Math.max(0, Number(m[1]) - new Date().getUTCFullYear()));
+    const r = Math.min(4, Number(m[2])); const ahead = draftsAway(Number(m[1]), day(Date.now()));
     const mid = picks[name.replace(/Early|Late/, 'Mid')] ?? v; const spread = orderKnown ? SPREAD.known : SPREAD.guess;
     next.picks[name] = [0, 1].map((sf) => (v[sf] && mid[sf] ? (v[sf] / mid[sf]) ** spread : 1) * lift(mid[sf] || v[sf], fit.get(`pick|${sf}|${r}`) + fit.get(`year|${r}|${ahead}`) + fit.get(`asset|${r}+${ahead}|${sf}`)));
   }

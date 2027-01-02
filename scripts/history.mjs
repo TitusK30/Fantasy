@@ -8,6 +8,32 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { splitRecord } from './csv.mjs';
 
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th'];
+const TIERS = { Early: [0, 1 / 3], Mid: [1 / 3, 2 / 3], Late: [2 / 3, 1], '': [0, 1] };
+/**
+ * On January 1 DynastyProcess swaps the coming draft's "2027 Early 1st" for exact slots, "2027 Pick 1.01", until the
+ * draft. The app and the trade market think in early, mid and late, so those carry on from their last price and move
+ * with the slots. Without a last price they start at the average of their third of the round.
+ */
+export function keepTiers(history) {
+  const years = new Set(Object.keys(history.picks).map((k) => k.slice(0, 4)));
+  for (const year of years) for (let r = 1; r <= 5; r++) {
+    const slots = Object.keys(history.picks).filter((k) => k.startsWith(`${year} Pick ${r}.`)).sort().map((k) => history.picks[k]);
+    if (!slots.length) continue;
+    const before = (w, sf) => (w < 0 ? 0 : slots.reduce((t, s) => t + s[sf][w], 0));
+    for (const [tier, [from, to]] of Object.entries(TIERS)) {
+      const line = (history.picks[[year, tier, ORD[r]].filter(Boolean).join(' ')] ??= [history.weeks.map(() => 0), history.weeks.map(() => 0)]);
+      for (const sf of [0, 1]) for (let w = 0; w < history.weeks.length; w++) {
+        const now = before(w, sf); if (line[sf][w] || !now) continue;
+        const then = before(w - 1, sf); const last = w ? line[sf][w - 1] : 0;
+        const third = slots.slice(Math.round(slots.length * from), Math.round(slots.length * to));
+        line[sf][w] = Math.round(last ? last * (then ? now / then : 1) : third.reduce((t, s) => t + s[sf][w], 0) / (third.length || 1));
+      }
+    }
+  }
+  return history;
+}
+
 export async function buildHistory(out, season, fpToSleeper, players) {
   const path = join(out, 'history.json');
   const old = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { weeks: [], players: {}, picks: {} };
@@ -37,6 +63,8 @@ export async function buildHistory(out, season, fpToSleeper, players) {
       to[0][w] = v[0]; to[1][w] = v[1];
     }
   });
+  keepTiers(next);
   writeFileSync(path, JSON.stringify(next));
   console.log(`history.json  ${weeks.length} weeks, ${Object.keys(next.players).length} players`);
+  return next;
 }

@@ -128,7 +128,8 @@ export function asset(id: string): AssetView | null {
 }
 
 /* ---------- this week ---------- */
-export const week = computed(() => meta.value?.nextWeek ?? null);
+/** The next regular-season week. Fantasy has nothing to play for in the NFL playoffs, so none after week 18. */
+export const week = computed(() => (meta.value?.nextWeek && meta.value.nextWeek <= 18 ? meta.value.nextWeek : null));
 const weekMemo = new WeakMap<LeagueValues, Map<number, Projector>>();
 export function weekly(l: League, w: number): Projector {
   const { v } = evaluate(l);

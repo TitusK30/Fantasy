@@ -5,7 +5,9 @@ import { customLeague, type Team } from '../src/lib/league';
 import { playoffWeeks, runs } from '../src/lib/playoffs';
 import { leagueValues } from '../src/lib/values';
 // @ts-expect-error plain JavaScript
-import { inOrder, learn, lift, slim } from '../scripts/market.mjs';
+import { keepTiers } from '../scripts/history.mjs';
+// @ts-expect-error plain JavaScript
+import { draftsAway, inOrder, learn, lift, slim } from '../scripts/market.mjs';
 
 describe('trade market', () => {
   const history = { weeks: ['2026-01-01'], players: { a: [[5000], [5000]], b: [[5000], [5000]], c: [[2000], [2000]] }, picks: { '2027 Mid 1st': [[3000], [3000]] } };
@@ -19,6 +21,14 @@ describe('trade market', () => {
   it('leaves an even market alone', () => expect(Math.abs(learn(Array.from({ length: 40 }, () => ['2026-12-01', 1, 0, ['a'], ['b']]), history, players, '2026-12-10').get('asset|a|1'))).toBeLessThan(0.01));
   it('never prices something that has no listed price', () => { expect(lift(0, 1)).toBe(0); expect(lift(1000, 0)).toBe(1200); });
   it('never prices a later pick above an earlier one', () => { const p = { '2027 Early 1st': [9, 90], '2027 Mid 1st': [8, 40], '2027 Late 1st': [7, 25], '2027 Early 2nd': [6, 31] }; inOrder(p); const x = Object.values(p).map((y) => y[1]); expect([...x].sort((a, b) => b - a)).toEqual(x); expect(p['2027 Mid 1st'][0]).toBe(8); });
+  it('counts drafts, not calendar years', () => { expect(draftsAway(2027, '2026-12-31')).toBe(0); expect(draftsAway(2027, '2027-01-01')).toBe(0); expect(draftsAway(2028, '2027-01-01')).toBe(1); expect(draftsAway(2028, '2027-07-01')).toBe(0); });
+  it('keeps early, mid and late prices when the source switches to exact slots', () => {
+    const slot = (n: number, a: number, b: number) => [`2027 Pick 1.${String(n).padStart(2, '0')}`, [[0, a, b], [0, a, b]]];
+    const h = { weeks: ['a', 'b', 'c'], players: {}, picks: { '2027 Early 1st': [[900, 0, 0], [900, 0, 0]], ...Object.fromEntries([slot(1, 600, 1200), slot(2, 300, 600), slot(3, 100, 200)]) } as Record<string, number[][]> };
+    keepTiers(h);
+    expect(h.picks['2027 Early 1st'][1]).toEqual([900, 900, 1800]); expect(h.picks['2027 Late 1st'][1]).toEqual([0, 100, 200]);
+    const once = structuredClone(h); expect(keepTiers(h)).toEqual(once);
+  });
   it('keeps what changed hands and nobody’s name', () => {
     const t = { type: 'trade', status: 'complete', created: Date.parse('2026-12-01'), roster_ids: [1, 2], adds: { x: 1, y: 2 }, draft_picks: [{ season: '2027', round: 1, owner_id: 2, roster_id: 1 }], creator: '99' };
     expect(slim(t, [1, 0.5])).toEqual(['2026-12-01', 1, 0.5, ['x'], ['y', '2027:1']]);
