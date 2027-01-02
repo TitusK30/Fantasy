@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { readCsv } from './csv.mjs';
 import { passBucket, runBucket } from './expected.mjs';
 import { buildCareers } from './careers.mjs';
-import { buildHistory } from './history.mjs';
+import { buildHistory, keepTiers } from './history.mjs';
 import { buildMarket } from './market.mjs';
 import { buildProspects } from './prospects.mjs';
 
@@ -395,6 +395,11 @@ try {
   if (Object.values(ranks).flat().length < 150) throw new Error(`only ${Object.values(ranks).flat().length} players ranked on ${newest}`);
 } catch (e) { warnings.push(`rest-of-season ranks: ${e.message}`); }
 
+// From January to the draft the source lists the coming picks by slot only. Early, mid and late come from the history.
+let past = keepTiers({ weeks: [valueDate], players: {}, picks: Object.fromEntries(Object.entries(picks).map(([k, v]) => [k, v.map((x) => [x])])) });
+try { past = await buildHistory(OUT, current, fpToSleeper, players); } catch (e) { warnings.push(`value history: ${e.message}`); }
+for (const [k, v] of Object.entries(past.picks)) if (!picks[k] && v[0].at(-1) && v[1].at(-1)) picks[k] = v.map((x) => x.at(-1));
+
 const listed = structuredClone(picks); // the trade market is learned against prices without Dynasty Dealer's
 let dealer = false;
 try {
@@ -433,7 +438,6 @@ const recent = new Set();
 for (const s of seasons.filter((x) => x >= current - 1)) for (const p of JSON.parse(readFileSync(join(OUT, `stats-${s}.json`), 'utf8')).players) recent.add(p.id);
 for (const [id, p] of Object.entries(players)) if (!p.v1 && !p.dd && !p.st && !recent.has(p.g) && !(p.y >= current - 1) && !p.t) delete players[id];
 
-try { await buildHistory(OUT, current, fpToSleeper, players); } catch (e) { warnings.push(`value history: ${e.message}`); }
 let trades = 0;
 try {
   const m = await buildMarket(OUT, JSON.parse(readFileSync(join(OUT, 'history.json'), 'utf8')), players, { ...picks, ...listed }, fileURLToPath(new URL('market-seed.json.gz', import.meta.url)), !upcoming.length || Math.min(...upcoming) > 14);

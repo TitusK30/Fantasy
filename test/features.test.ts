@@ -66,7 +66,8 @@ describe.skipIf(!existsSync(`${DIR}/history.json`))('real data', () => {
   const pool = v.list.filter((x) => ['QB', 'RB', 'WR', 'TE'].includes(x.pos)).slice(0, 240);
   const rosters = Array.from({ length: 12 }, (_, t) => ({ id: t + 1, name: `T${t + 1}`, players: pool.filter((_, i) => (Math.floor(i / 12) % 2 ? 11 - (i % 12) : i % 12) === t).map((x) => x.id), taxi: [], reserve: [], picks: [], wins: 0, losses: 0, ties: 0, pf: 0 }));
   const l = { ...base, rosters }; const reports = analyze(l, v);
-  const week = meta.nextWeek ?? 16; const p = projector(v, schedule(recent[0].games, week), defenses(recent[0], l));
+  // Always a regular-season week that looks unplayed, so these hold in January and over the summer too.
+  const week = Math.min(meta.nextWeek ?? 18, 18); const p = projector(v, schedule(recent[0].games.map((g) => ({ ...g, hs: null })), week), defenses(recent[0], l));
 
   it('projects a sensible week', () => {
     const top = pool.map((x) => p(x.id)!).filter((x) => !x.out).sort((a, b) => b.pts - a.pts);

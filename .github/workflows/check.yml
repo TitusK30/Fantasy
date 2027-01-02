@@ -9,7 +9,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      # Two seasons are enough to exercise the feed and the tests that use real stats.
-      - run: node scripts/build-data.mjs public/data $(($(date -u +%Y) - 1))
+      # The tests compare two seasons. Counting back two years covers January to August, when the season began last year.
+      - run: node scripts/build-data.mjs public/data $(($(date -u +%Y) - 2))
       - run: npm test
       - run: npm run build
